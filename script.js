@@ -1,6 +1,6 @@
 'use strict';
 /* ==========================================================================
-   PARTE 1 — MOTOR DE VOZ (Piper) rodando em Worker
+   PARTE 1 — WORKER DE VOZ (Piper)
    ========================================================================== */
 function piperWorkerMain() {
   const ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
@@ -147,7 +147,6 @@ const API_PROVIDERS = {
     models:[{ id:'llama3', name:'Llama 3' },{ id:'mistral', name:'Mistral' }],
     hint:'ollama run llama3' }
 };
-
 const STYLES = [
   { id:'r6', label:'R6 (Roblox)' }, { id:'r15', label:'R15 articulado' },
   { id:'chibi', label:'Chibi' }, { id:'anime', label:'Anime' },
@@ -157,8 +156,6 @@ const STYLES = [
   { id:'alien', label:'Alien' }, { id:'fantasma', label:'Fantasma' },
   { id:'bicho', label:'Bicho' }
 ];
-const BICHOS = ['gato','cachorro','coelho','urso','panda','raposa','sapo','pinguim','dinossauro','polvo'];
-
 const LOOK_DEFAULT = {
   pele:'#ffcc99', camisa:'#2f7de1', detalhe:'#ffffff', calca:'#2b3348', sapato:'#1b1d27',
   roupa:'lisa', perna:'calca', gola:'redonda',
@@ -181,7 +178,7 @@ const PRESETS = [
 ];
 
 /* ==========================================================================
-   PARTE 3 — WORKER DE VOZ
+   PARTE 3 — WORKER DE VOZ (host)
    ========================================================================== */
 let worker = null, workerSeq = 0, pendingTasks = new Map();
 function getWorker() {
@@ -221,10 +218,9 @@ const state = {
 };
 let scenes = [], audioPCM = null, audioSR = 22050, buffer = null;
 let actx, sourceNode, startedAt = 0, offset = 0, playing = false, raf = null;
-let currentSceneData = null; // para 3D
-let recChunks = [], recorder = null, recording = false;
+let current3DSceneIdx = -1;
+let recorder = null, recChunks = [], recording = false;
 
-/* Persistência */
 function loadState() {
   try {
     const s = JSON.parse(localStorage.getItem('vm-state') || '{}');
@@ -244,7 +240,9 @@ function applyTheme(t) {
   state.theme = t;
   $$('#themes button').forEach(b => b.classList.toggle('on', b.dataset.v === t));
   const use = t === 'light' ? '#i-sun' : '#i-moon';
-  $('#themeBtn use').setAttribute('href', use);
+  const btn = $('#themeBtn use'); if (btn) btn.setAttribute('href', use);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', t === 'light' ? '#f5f5f6' : t === 'oled' ? '#000000' : '#10142b');
   saveState();
 }
 $('#themeBtn').addEventListener('click', () => {
@@ -255,7 +253,7 @@ $$('#themes button').forEach(b => b.addEventListener('click', () => applyTheme(b
 applyTheme(state.theme);
 
 /* ==========================================================================
-   PARTE 6 — GALERIA DE FUNDOS (IndexedDB)
+   PARTE 6 — GALERIA LOCAL (IndexedDB)
    ========================================================================== */
 const GAL_DB = 'vidmaker-gallery';
 function openGalDB() {
@@ -266,12 +264,12 @@ function openGalDB() {
     r.onerror = () => rej(r.error);
   });
 }
-const galCache = new Map(); // id -> ImageBitmap
+const galCache = new Map();
 async function addGalleryFiles(files) {
   const db = await openGalDB();
   for (const f of files) {
     const name = f.name.replace(/\.(png|jpe?g|webp|gif)$/i, '');
-    const id = name + '_' + Date.now() + '_' + Math.random().toString(36).slice(2,6);
+    const id = 'local_' + name + '_' + Date.now() + '_' + Math.random().toString(36).slice(2,6);
     const img = await createImageBitmap(f);
     await new Promise((res, rej) => {
       const tx = db.transaction('images', 'readwrite');
@@ -312,9 +310,10 @@ async function deleteGalleryItem(id) {
 }
 async function renderGallery() {
   const grid = $('#gallery'), empty = $('#gal-empty');
+  if (!grid) return;
   const items = await listGallery();
   grid.innerHTML = '';
-  empty.hidden = items.length > 0;
+  if (empty) empty.hidden = items.length > 0;
   for (const it of items) {
     const div = document.createElement('div');
     div.className = 'gal-item';
@@ -328,14 +327,131 @@ async function renderGallery() {
   }
 }
 $('#galFiles').addEventListener('change', async (e) => {
-  const files = [...e.target.files || []];
+  const files = [...(e.target.files || [])];
   if (files.length) { status('Importando ' + files.length + ' imagem(ns)...'); await addGalleryFiles(files); status(''); }
   e.target.value = '';
 });
 renderGallery();
 
 /* ==========================================================================
-   PARTE 7 — UTILITÁRIOS
+   PARTE 7 — GALERIA DO GITHUB (comunidade)
+   ========================================================================== */
+const repoState = { user:'', name:'', branch:'main', folder:'fundos', items:[], lastFetch:0 };
+
+function autoDetectRepo() {
+  const h = location.hostname;
+  if (h.endsWith('.github.io')) {
+    const user = h.slice(0, -'.github.io'.length);
+    const parts = location.pathname.split('/').filter(Boolean);
+    return { user, name: parts[0] || '' };
+  }
+  return null;
+}
+
+async function fetchRepoFundos(force = false) {
+  const auto = autoDetectRepo();
+  const user = repoState.user || auto?.user || '';
+  const name = repoState.name || auto?.name || '';
+  if (!user || !name) throw new Error('Preencha usuário e repositório do GitHub.');
+  const ttl = 5 * 60 * 1000;
+  if (!force && repoState.items.length && Date.now() - repoState.lastFetch < ttl) return repoState.items;
+
+  const apiUrl = `https://api.github.com/repos/${user}/${name}/contents/${encodeURIComponent(repoState.folder)}?ref=${repoState.branch}`;
+  const res = await fetch(apiUrl, { headers:{ 'Accept':'application/vnd.github+json' } });
+  if (res.status === 404) { repoState.items = []; repoState.lastFetch = Date.now(); return []; }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message || 'HTTP ' + res.status);
+  }
+  const list = await res.json();
+  const images = (Array.isArray(list) ? list : [])
+    .filter(f => f.type === 'file' && /\.(png|jpe?g|webp|gif)$/i.test(f.name))
+    .map(f => ({
+      id: 'repo:' + f.sha,
+      name: f.name.replace(/\.(png|jpe?g|webp|gif)$/i, ''),
+      file: f.name,
+      url: `https://cdn.jsdelivr.net/gh/${user}/${name}@${repoState.branch}/${repoState.folder}/${f.name}`,
+      raw: f.download_url,
+      sha: f.sha
+    }));
+  repoState.items = images;
+  repoState.lastFetch = Date.now();
+  return images;
+}
+
+const repoBmpCache = new Map();
+async function loadRepoBg(item) {
+  if (repoBmpCache.has(item.id)) return repoBmpCache.get(item.id);
+  const p = (async () => {
+    const tryUrl = async (u) => {
+      const r = await fetch(u);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return createImageBitmap(await r.blob());
+    };
+    try { return await tryUrl(item.url); } catch { return await tryUrl(item.raw); }
+  })().catch(e => { repoBmpCache.delete(item.id); throw e; });
+  repoBmpCache.set(item.id, p);
+  return p;
+}
+
+async function renderRepoGallery() {
+  const grid = $('#repoGallery'), empty = $('#repoEmpty'), msg = $('#repoMsg');
+  if (!grid) return;
+  try {
+    if (msg) msg.textContent = 'Buscando no GitHub...';
+    const items = await fetchRepoFundos(true);
+    grid.innerHTML = '';
+    if (!items.length) {
+      if (empty) empty.hidden = false;
+      if (msg) msg.textContent = '';
+      return;
+    }
+    if (empty) empty.hidden = true;
+    if (msg) msg.textContent = items.length + ' fundo(s) encontrados.';
+    for (const it of items) {
+      const div = document.createElement('div');
+      div.className = 'gal-item';
+      div.dataset.id = it.id;
+      const img = document.createElement('img');
+      img.src = it.url; img.alt = it.name; img.loading = 'lazy';
+      img.onerror = () => { img.src = it.raw; };
+      const badge = document.createElement('div');
+      badge.className = 'badge'; badge.textContent = 'comunidade';
+      const nm = document.createElement('div');
+      nm.className = 'nm'; nm.textContent = it.name;
+      div.appendChild(img); div.appendChild(badge); div.appendChild(nm);
+      grid.appendChild(div);
+    }
+  } catch (e) {
+    if (msg) msg.textContent = '⚠️ ' + e.message;
+  }
+}
+
+function saveRepo() { try { localStorage.setItem('vm-repo', JSON.stringify(repoState)); } catch (e) {} }
+try { Object.assign(repoState, JSON.parse(localStorage.getItem('vm-repo') || '{}')); } catch (e) {}
+const _auto = autoDetectRepo();
+if (!repoState.user && _auto) repoState.user = _auto.user;
+if (!repoState.name && _auto) repoState.name = _auto.name;
+$('#repoUser').value = repoState.user || '';
+$('#repoName').value = repoState.name || '';
+$('#repoBranch').value = repoState.branch || 'main';
+$('#repoFolder').value = repoState.folder || 'fundos';
+['repoUser','repoName','repoBranch','repoFolder'].forEach(id => {
+  const el = $('#' + id);
+  el.addEventListener('input', () => {
+    repoState.user = $('#repoUser').value.trim();
+    repoState.name = $('#repoName').value.trim();
+    repoState.branch = $('#repoBranch').value.trim() || 'main';
+    repoState.folder = $('#repoFolder').value.trim() || 'fundos';
+    repoState.items = []; repoState.lastFetch = 0;
+    saveRepo();
+  });
+});
+$('#repoRefresh').addEventListener('click', renderRepoGallery);
+if (repoState.user && repoState.name) setTimeout(() => renderRepoGallery(), 500);
+
+/* ==========================================================================
+   PARTE 8 — UTILITÁRIOS
    ========================================================================== */
 function status(msg) {
   const el = $('#status');
@@ -369,7 +485,7 @@ const rrect = (x,y,w,h,r,fill,stroke,lw) => {
 };
 
 /* ==========================================================================
-   PARTE 8 — ÍCONES (Iconify)
+   PARTE 9 — ÍCONES (Iconify)
    ========================================================================== */
 const ICONIFY = 'https://api.iconify.design';
 const ICON_SETS = { 'fluent-emoji-flat':'Fluent', 'noto':'Noto', 'twemoji':'Twemoji', 'openmoji':'OpenMoji', 'ph':'Phosphor' };
@@ -408,61 +524,183 @@ async function resolveIcon(word) {
 }
 
 /* ==========================================================================
-   PARTE 9 — PIPER MASTER
+   PARTE 10 — MASTER AUDIO
    ========================================================================== */
 async function masterAudio(pcm, sr) {
-  const ctx = new OfflineAudioContext(1, pcm.length + Math.round(sr*0.3), sr);
-  const buf = ctx.createBuffer(1, pcm.length, sr);
+  const ctx2 = new OfflineAudioContext(1, pcm.length + Math.round(sr*0.3), sr);
+  const buf = ctx2.createBuffer(1, pcm.length, sr);
   buf.copyToChannel(pcm, 0);
-  const src = ctx.createBufferSource(); src.buffer = buf;
-  const comp = ctx.createDynamicsCompressor();
+  const src = ctx2.createBufferSource(); src.buffer = buf;
+  const comp = ctx2.createDynamicsCompressor();
   comp.threshold.value = -18; comp.ratio.value = 3;
-  src.connect(comp); comp.connect(ctx.destination); src.start();
-  const out = await ctx.startRendering();
+  src.connect(comp); comp.connect(ctx2.destination); src.start();
+  const out = await ctx2.startRendering();
   return out.getChannelData(0);
 }
 
 /* ==========================================================================
-   PARTE 10 — IA
+   PARTE 11 — IA (com max_tokens + extractJSON + repair + retry + fallback)
    ========================================================================== */
 async function callAiChat(prompt, system) {
   const key = state.activeProvider, cfg = API_PROVIDERS[key];
   const apiKey = state.apiKeys[key];
   const model = state.selectedModels[key] || cfg.defaultModel;
   if (!apiKey && key !== 'ollama') throw new Error(`Insira a chave da ${cfg.name} na aba IA.`);
+
   if (['groq','openai','deepseek','openrouter'].includes(key)) {
-    const res = await fetch(cfg.url, { method:'POST', headers:{ 'Content-Type':'application/json', 'Authorization':`Bearer ${apiKey}` },
-      body: JSON.stringify({ model, temperature:0.8, messages:[{ role:'system', content:system },{ role:'user', content:prompt }] }) });
+    const res = await fetch(cfg.url, {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json', 'Authorization':`Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model, temperature:0.8, max_tokens:8000,
+        messages:[{ role:'system', content:system }, { role:'user', content:prompt }]
+      })
+    });
     if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.error?.message || 'HTTP ' + res.status); }
     const d = await res.json(); return d.choices[0].message.content.trim();
   }
   if (key === 'gemini') {
     const url = `${cfg.url}${model}:generateContent?key=${apiKey}`;
-    const res = await fetch(url, { method:'POST', headers:{ 'Content-Type':'application/json' },
-      body: JSON.stringify({ contents:[{ role:'user', parts:[{ text:`${system}\n\n${prompt}` }] }] }) });
+    const res = await fetch(url, {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({
+        contents:[{ role:'user', parts:[{ text:`${system}\n\n${prompt}` }] }],
+        generationConfig:{ maxOutputTokens:8000, temperature:0.8 }
+      })
+    });
     if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.error?.message || 'HTTP ' + res.status); }
     const d = await res.json(); return d.candidates[0].content.parts[0].text.trim();
   }
   if (key === 'anthropic') {
-    const res = await fetch(cfg.url, { method:'POST', headers:{ 'Content-Type':'application/json', 'x-api-key':apiKey,
-      'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true' },
-      body: JSON.stringify({ model, max_tokens:8000, system, messages:[{ role:'user', content:prompt }] }) });
+    const res = await fetch(cfg.url, {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json', 'x-api-key':apiKey, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true' },
+      body: JSON.stringify({ model, max_tokens:8000, system, messages:[{ role:'user', content:prompt }] })
+    });
     if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.error?.message || 'HTTP ' + res.status); }
     const d = await res.json(); return d.content.filter(c => c.type === 'text').map(c => c.text).join('').trim();
   }
   if (key === 'ollama') {
-    const res = await fetch(cfg.url, { method:'POST', headers:{ 'Content-Type':'application/json' },
-      body: JSON.stringify({ model, stream:false, messages:[{ role:'system', content:system },{ role:'user', content:prompt }] }) });
+    const res = await fetch(cfg.url, {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({ model, stream:false, messages:[{ role:'system', content:system }, { role:'user', content:prompt }] })
+    });
     if (!res.ok) throw new Error('Ollama offline');
     const d = await res.json(); return d.message.content.trim();
   }
   throw new Error('Provedor não suportado');
 }
 
+function extractJSON(raw) {
+  if (!raw || typeof raw !== 'string') throw new Error('Resposta vazia da IA');
+  let s = raw.replace(/^\s*```(?:json|javascript|js)?\s*/i, '').replace(/\s*```\s*$/i, '').trim();
+  let start = -1;
+  for (let i = 0; i < s.length; i++) if (s[i] === '{') { start = i; break; }
+  if (start < 0) throw new Error('IA não retornou JSON');
+  let depth = 0, inStr = false, esc = false, end = -1;
+  for (let i = start; i < s.length; i++) {
+    const c = s[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === '"') inStr = false;
+    } else {
+      if (c === '"') inStr = true;
+      else if (c === '{') depth++;
+      else if (c === '}') { depth--; if (depth === 0) { end = i; break; } }
+    }
+  }
+  const candidate = end > start ? s.slice(start, end+1) : s.slice(start);
+  try { return JSON.parse(candidate); } catch (e) {}
+  const repaired = repairJSON(candidate);
+  try { return JSON.parse(repaired); } catch (e) {}
+  const trimmed = candidate.replace(/,?\s*$/, '');
+  for (let i = trimmed.length - 1; i >= Math.max(0, trimmed.length - 4000); i--) {
+    const c = trimmed[i];
+    if (c === '}' || c === ']') {
+      const closed = closeBalanced(trimmed.slice(0, i+1));
+      try { return JSON.parse(closed); } catch (e2) {}
+    }
+  }
+  throw new Error('JSON inválido mesmo após reparo');
+}
+
+function repairJSON(s) {
+  let out = '', inStr = false, esc = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (inStr) {
+      if (esc) { out += c; esc = false; continue; }
+      if (c === '\\') { out += c; esc = true; continue; }
+      if (c === '"') { out += c; inStr = false; continue; }
+      if (c === '\n') { out += '\\n'; continue; }
+      if (c === '\r') { out += '\\r'; continue; }
+      if (c === '\t') { out += '\\t'; continue; }
+      if (c.charCodeAt(0) < 0x20) { out += '\\u' + c.charCodeAt(0).toString(16).padStart(4,'0'); continue; }
+      out += c;
+    } else {
+      if (c === '"') { out += c; inStr = true; continue; }
+      out += c;
+    }
+  }
+  if (inStr) out += '"';
+  out = out.replace(/,\s*([}\]])/g, '$1');
+  out = out.replace(/,\s*$/, '');
+  return closeBalanced(out);
+}
+
+function closeBalanced(s) {
+  s = s.replace(/,\s*([}\]])/g, '$1');
+  const stack = [];
+  let inStr = false, esc = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === '"') inStr = false;
+    } else {
+      if (c === '"') inStr = true;
+      else if (c === '{' || c === '[') stack.push(c);
+      else if (c === '}' || c === ']') stack.pop();
+    }
+  }
+  if (inStr) s += '"';
+  while (stack.length) { const o = stack.pop(); s += (o === '{' ? '}' : ']'); }
+  return s.replace(/,\s*([}\]])/g, '$1');
+}
+
+function fallbackStory(prompt) {
+  const short = (prompt || 'A aventura começou').slice(0, 60);
+  return {
+    title: short,
+    characters: [{ id:'hero', name:'Herói', rig:'r6', look:{ ...LOOK_DEFAULT }, personality:'curioso' }],
+    scenes: [
+      { narration: short, pose:'comemorar', engine:'three',
+        scene3d: {
+          sky:{ top:'#ff80ab', bottom:'#87ceeb' },
+          ground:{ color:'#ff6b9d' },
+          camera:{ mode:'follow', height:6, distance:10 },
+          platforms:[
+            { x:0, y:0, z:0, w:4, h:1, d:4, color:'#ff6b9d' },
+            { x:0, y:0, z:-8, w:4, h:1, d:4, color:'#4dd0e1', move:'bob', speed:1 },
+            { x:3, y:2, z:-16, w:4, h:1, d:4, color:'#ffd54f' }
+          ],
+          coins:[{x:0,y:2,z:-4},{x:3,y:4,z:-16}],
+          decorations:[{ type:'cloud', x:-6, y:5, z:-10 }],
+          characters:[{ ref:'hero', x:0, y:1, z:0, animation:'run' }]
+        }
+      }
+    ]
+  };
+}
+
 /* ==========================================================================
-   PARTE 11 — PROMPT DE HISTÓRIA + 3D OBBY
+   PARTE 12 — PROMPT DE HISTÓRIA 3D
    ========================================================================== */
-const OB_3D_SYSTEM = `Você é DIRETOR de vídeos verticais estilo Roblox Obby (kidcore, jakakakakaka de engraçado).
+const OB_3D_SYSTEM = `Você é DIRETOR de vídeos verticais estilo Roblox Obby (kidcore, engraçado).
 Gere APENAS JSON, sem markdown, sem comentários.
 
 Formato:
@@ -487,9 +725,9 @@ Formato:
         "obstacles":[
           {"x":0,"y":3,"z":-8,"w":2,"h":2,"d":2,"color":"#hex","type":"spinner|saw","speed":2}
         ],
-        "coins":[{"x":0,"y":2,"z":-4},{"x":2,"y":3,"z":-8}],
+        "coins":[{"x":0,"y":2,"z":-4}],
         "decorations":[
-          {"type":"tree|sign|torch|cloud","x":-4,"y":0,"z":-3}
+          {"type":"tree|sign|cloud","x":-4,"y":0,"z":-3}
         ],
         "characters":[
           {"ref":"hero","x":0,"y":1,"z":0,"animation":"run|idle|jump|wave"}
@@ -511,19 +749,31 @@ Regras do obby:
 - 4 a 8 cenas no total.`;
 
 async function generateStory(userPrompt, enginePref) {
-  const userMsg = `Tema/roteiro: ${userPrompt}\nMotor preferido: ${enginePref === 'vector' ? 'vector (2D)' : enginePref === 'three' ? 'three (3D obby)' : 'auto (escolha)'}\nResponda SOMENTE JSON válido.`;
-  const raw = await callAiChat(userMsg, OB_3D_SYSTEM);
-  const cleaned = raw.replace(/^```(?:json)?/i,'').replace(/```$/,'').trim();
-  const data = JSON.parse(cleaned);
-  if (!data.scenes || !data.scenes.length) throw new Error('IA não retornou cenas');
-  return data;
+  const base = `Tema/roteiro: ${userPrompt}\nMotor preferido: ${enginePref === 'vector' ? 'vector (2D)' : enginePref === 'three' ? 'three (3D obby)' : 'auto (escolha)'}\nResponda SOMENTE JSON válido.`;
+  const attempts = [
+    base,
+    base + '\n\nATENÇÃO: retorne APENAS o objeto JSON. Sem markdown. Sem texto fora. Frases CURTAS. Máximo 5 cenas. Sem vírgula final.'
+  ];
+  for (let i = 0; i < attempts.length; i++) {
+    try {
+      const raw = await callAiChat(attempts[i], OB_3D_SYSTEM);
+      const data = extractJSON(raw);
+      if (!data.scenes || !data.scenes.length) throw new Error('sem cenas');
+      return data;
+    } catch (e) {
+      console.warn('Tentativa ' + (i+1) + ' falhou:', e.message);
+      if (i === attempts.length - 1) {
+        status('IA não retornou JSON válido, usando modo simplificado...');
+        return fallbackStory(userPrompt);
+      }
+    }
+  }
 }
 
 /* ==========================================================================
-   PARTE 12 — GERAR VÍDEO A PARTIR DO ROTEIRO
+   PARTE 13 — GERAR VÍDEO
    ========================================================================== */
 async function makeVideo() {
-  const jobId = Date.now();
   const prompt = state.mode === 'ia' ? $('#prompt').value.trim() : $('#script').value.trim();
   if (!prompt) { status('Escreva um tema ou roteiro'); return; }
   $('#make').disabled = true;
@@ -531,11 +781,10 @@ async function makeVideo() {
     status('Chamando IA...');
     const data = await generateStory(prompt, state.engine);
     status('Preparando cenas...');
-    // Normaliza para formato interno
     scenes = data.scenes.map((s, i) => {
       const engine = state.engine === 'three' ? 'three' : state.engine === 'vector' ? 'vector' : (s.engine || (s.scene3d ? 'three' : 'vector'));
       const chars = (s.scene3d?.characters || []).map(c => {
-        const ref = data.characters?.find(x => x.id === c.ref);
+        const ref = (data.characters || []).find(x => x.id === c.ref);
         return { ...c, look: ref?.look || state.look, rig: ref?.rig || state.style };
       });
       return {
@@ -545,12 +794,12 @@ async function makeVideo() {
         scene3d: engine === 'three' ? { ...s.scene3d, characters: chars } : null,
         scene2d: engine === 'vector' ? { cenario: s.scene2d?.cenario || 'sala' } : null,
         duration: 3.2,
-        galdBgId: null,
+        bgPick: '',
         bgImg: null,
-        iconImg: null
+        iconImg: null,
+        _built: false
       };
     });
-    // Sintetiza áudio
     status('Sintetizando voz...');
     const chunks = scenes.map(s => ({ text: s.narration, pause: 250 }));
     try {
@@ -559,26 +808,23 @@ async function makeVideo() {
       });
       audioPCM = await masterAudio(audio, sr);
       audioSR = sr;
-      scenes.forEach((s, i) => { if (lens[i]) s.duration = lens[i] / sr; });
+      scenes.forEach((s, i) => { if (lens[i]) s.duration = Math.max(1.2, lens[i] / sr); });
     } catch (e) {
       console.warn('Voz falhou:', e.message);
       scenes.forEach(s => s.duration = 3.2);
     }
-    // Prepara mídia visual
     for (let i = 0; i < scenes.length; i++) {
       const sc = scenes[i];
       if (sc.engine === 'vector') {
-        // busca ícone
         if (state.iconOn === 'sim') {
-          const q = sc.narration.split(/\s+/).find(w => w.length > 4) || 'star';
+          const q = (sc.narration || '').split(/\s+/).find(w => w.length > 4) || 'star';
           try { const id = await resolveIcon(q); if (id) sc.iconImg = await loadIcon(id); } catch (e) {}
         }
-        // fundo da galeria
-        if (state.bgSource === 'galeria') {
+        if (!sc.bgPick && state.bgSource === 'galeria') {
           const list = await listGallery();
           if (list.length) {
-            sc.galBgId = list[i % list.length].id;
-            sc.bgImg = await getGalleryBitmap(sc.galBgId);
+            sc.bgPick = 'local:' + list[i % list.length].id;
+            try { sc.bgImg = await getGalleryBitmap(sc.bgPick.slice(6)); } catch (e) {}
           }
         }
       }
@@ -586,6 +832,7 @@ async function makeVideo() {
     buildAudioBuffer();
     renderScenes();
     enablePlayback();
+    current3DSceneIdx = -1;
     status(`Pronto! ${scenes.length} cenas${data.title ? ' — ' + data.title : ''}`);
     setTimeout(() => status(''), 3000);
   } catch (e) {
@@ -598,7 +845,168 @@ async function makeVideo() {
 $('#make').addEventListener('click', makeVideo);
 
 /* ==========================================================================
-   PARTE 13 — DESENHO VETORIAL (R6 + personagens)
+   PARTE 14 — MOTOR 3D (Three.js)
+   ========================================================================== */
+let THREE = null, threeCanvas = null, threeRenderer = null, threeScene = null, threeCamera = null;
+let threeAnim = null, threeReady = false;
+
+async function ensureThree() {
+  if (threeReady) return;
+  status('Carregando motor 3D...');
+  THREE = await import('https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js');
+  threeCanvas = document.createElement('canvas');
+  threeRenderer = new THREE.WebGLRenderer({ canvas: threeCanvas, antialias: true, alpha: false });
+  threeRenderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  threeRenderer.shadowMap.enabled = true;
+  threeRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  threeReady = true;
+}
+
+function makeR6(THREE, look) {
+  const L = { pele:'#ffcc99', camisa:'#2f7de1', calca:'#2b3348', sapato:'#1b1d27', corCabelo:'#4a2c1d', ...look };
+  const mat = (c) => new THREE.MeshStandardMaterial({ color:c, roughness:.85 });
+  const part = (w,h,d,c) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat(c)); m.castShadow = true; m.receiveShadow = true; return m; };
+  const root = new THREE.Group();
+  const torso = part(2,2,1,L.camisa); torso.position.y = 3; root.add(torso);
+  const head = new THREE.Group(); head.position.y = 4.65;
+  head.add(part(1.3,1.3,1.3,L.pele));
+  for (const dx of [-.3,.3]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(.09,12,8), new THREE.MeshBasicMaterial({ color:0x1f1a22 }));
+    e.position.set(dx,.1,.66); head.add(e);
+  }
+  if (L.cabelo === 'longo' || L.cabelo === 'moicano') {
+    const h = part(1.35,.3,1.35,L.corCabelo); h.position.y = .65; head.add(h);
+  }
+  root.add(head);
+  const limb = (x,y,c,len=2) => { const p = new THREE.Group(); p.position.set(x,y,0); const m = part(1,len,1,c); m.position.y = -len/2; p.add(m); root.add(p); return p; };
+  const armL = limb(-1.5, 3.5, L.pele);
+  const armR = limb( 1.5, 3.5, L.pele);
+  const legL = limb(-.5, 2.0, L.calca);
+  const legR = limb( .5, 2.0, L.calca);
+  for (const leg of [legL, legR]) { const s = part(1,.35,1.35,L.sapato); s.position.set(0,-2.1,.15); leg.add(s); }
+  root.userData.bones = { torso, head, armL, armR, legL, legR };
+  return root;
+}
+
+async function buildObbyScene(data) {
+  await ensureThree();
+  if (threeScene) {
+    threeScene.traverse(o => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
+  }
+  threeScene = new THREE.Scene();
+  const W = cv.width, H = cv.height;
+  threeRenderer.setSize(W, H, false);
+  threeCamera = new THREE.PerspectiveCamera(60, W/H, .1, 500);
+  const cam = data.camera || { mode:'follow', height:6, distance:10 };
+  const sky = data.sky || { top:'#87ceeb', bottom:'#ffcc99' };
+  threeScene.background = new THREE.Color(sky.bottom || '#87ceeb');
+
+  threeScene.add(new THREE.AmbientLight(0xffffff, .75));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+  sun.position.set(10, 20, 10); sun.castShadow = true;
+  sun.shadow.camera.left = -20; sun.shadow.camera.right = 20;
+  sun.shadow.camera.top = 20; sun.shadow.camera.bottom = -20;
+  sun.shadow.mapSize.width = 1024; sun.shadow.mapSize.height = 1024;
+  threeScene.add(sun);
+
+  if (data.ground) {
+    const g = new THREE.Mesh(new THREE.PlaneGeometry(80,80), new THREE.MeshStandardMaterial({ color:data.ground.color || '#3a3a5a', roughness:.95 }));
+    g.rotation.x = -Math.PI/2; g.position.y = -0.02; g.receiveShadow = true; threeScene.add(g);
+  }
+
+  const anims = [];
+  for (const p of (data.platforms || [])) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(p.w||4, p.h||1, p.d||4), new THREE.MeshStandardMaterial({ color:p.color||'#ff6b9d', roughness:.6 }));
+    mesh.position.set(p.x||0, p.y||0, p.z||0);
+    mesh.castShadow = mesh.receiveShadow = true;
+    threeScene.add(mesh);
+    if (p.move === 'bob') anims.push({ mesh, type:'bob', base:p.y||0, speed:p.speed||1 });
+    if (p.move === 'slide') anims.push({ mesh, type:'slide', base:p.x||0, speed:p.speed||1 });
+  }
+
+  for (const o of (data.obstacles || [])) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(o.w||2, o.h||2, o.d||2), new THREE.MeshStandardMaterial({ color:o.color||'#ff4444', emissive:o.color||'#ff4444', emissiveIntensity:.2 }));
+    mesh.position.set(o.x||0, o.y||0, o.z||0); mesh.castShadow = true;
+    threeScene.add(mesh);
+    if (o.type === 'spinner' || o.type === 'saw') anims.push({ mesh, type:'spin', speed:o.speed||2 });
+  }
+
+  const coinMat = new THREE.MeshStandardMaterial({ color:'#ffd700', emissive:'#ffcc00', emissiveIntensity:.5, metalness:.7, roughness:.3 });
+  const coins = (data.coins || []).map(c => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(.4,.4,.1,16), coinMat);
+    m.position.set(c.x||0, c.y||2, c.z||0); m.rotation.x = Math.PI/2;
+    threeScene.add(m); return m;
+  });
+  if (coins.length) anims.push({ type:'coins', coins });
+
+  for (const d of (data.decorations || [])) {
+    if (d.type === 'tree') {
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.3,.3,2,8), new THREE.MeshStandardMaterial({ color:'#6b4a2f' }));
+      trunk.position.set(d.x||0, (d.y||0)+1, d.z||0); trunk.castShadow = true; threeScene.add(trunk);
+      const leaves = new THREE.Mesh(new THREE.SphereGeometry(1.2, 12, 10), new THREE.MeshStandardMaterial({ color:'#2f8f4e' }));
+      leaves.position.set(d.x||0, (d.y||0)+2.8, d.z||0); leaves.castShadow = true; threeScene.add(leaves);
+    } else if (d.type === 'sign') {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(.15,2,.15), new THREE.MeshStandardMaterial({ color:'#444' }));
+      post.position.set(d.x||0, (d.y||0)+1, d.z||0); threeScene.add(post);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(1.5,1,.1), new THREE.MeshStandardMaterial({ color:'#ffcc00' }));
+      board.position.set(d.x||0, (d.y||0)+2.2, d.z||0); threeScene.add(board);
+    } else if (d.type === 'cloud') {
+      for (const dx of [-.6,0,.6]) {
+        const p = new THREE.Mesh(new THREE.SphereGeometry(.8, 8, 8), new THREE.MeshBasicMaterial({ color:0xffffff }));
+        p.position.set((d.x||0)+dx, (d.y||5)+.3, d.z||0); threeScene.add(p);
+      }
+    }
+  }
+
+  const chars = [];
+  for (const c of (data.characters || [])) {
+    const rig = makeR6(THREE, c.look || state.look);
+    rig.position.set(c.x||0, c.y||1, c.z||0);
+    rig.userData.animation = c.animation || 'idle';
+    threeScene.add(rig);
+    chars.push(rig);
+  }
+
+  const hero = chars[0];
+  const updateCamera = (t) => {
+    if (!hero) { threeCamera.position.set(0,6,12); threeCamera.lookAt(0,1,0); return; }
+    if (cam.mode === 'orbit') {
+      const r = cam.distance || 10, a = t*.3;
+      threeCamera.position.set(Math.sin(a)*r, (cam.height||6), Math.cos(a)*r);
+      threeCamera.lookAt(hero.position.x, hero.position.y+1, hero.position.z);
+    } else {
+      threeCamera.position.set(hero.position.x, hero.position.y + (cam.height||6), hero.position.z + (cam.distance||10));
+      threeCamera.lookAt(hero.position.x, hero.position.y + 1, hero.position.z - 5);
+    }
+  };
+  threeAnim = { anims, chars, updateCamera };
+}
+
+function draw3D(t) {
+  if (!threeRenderer || !threeScene || !threeAnim) return;
+  const { anims, chars, updateCamera } = threeAnim;
+  for (const a of anims) {
+    if (a.type === 'bob') a.mesh.position.y = a.base + Math.sin(t*a.speed*2)*.5;
+    else if (a.type === 'slide') a.mesh.position.x = a.base + Math.sin(t*a.speed)*3;
+    else if (a.type === 'spin') a.mesh.rotation.y += .05 * a.speed;
+    else if (a.type === 'coins') a.coins.forEach((c,i) => { c.rotation.z += .08; c.position.y += Math.sin(t*2+i)*.01; });
+  }
+  for (const rig of chars) {
+    const b = rig.userData.bones, anim = rig.userData.animation;
+    const s = Math.sin(t*5);
+    if (anim === 'run') { b.legL.rotation.x = s*.7; b.legR.rotation.x = -s*.7; b.armL.rotation.x = -s*.6; b.armR.rotation.x = s*.6; }
+    else if (anim === 'wave') { b.armR.rotation.z = -Math.PI/2 + Math.sin(t*8)*.3; }
+    else if (anim === 'jump') { b.legL.rotation.x = -1; b.legR.rotation.x = -1; b.armL.rotation.x = -2; b.armR.rotation.x = -2; }
+    else { b.torso.position.y = 3 + Math.sin(t*2)*.02; b.head.rotation.y = Math.sin(t*1.3)*.1; }
+    if (anim === 'run') rig.position.z -= .03;
+  }
+  updateCamera(t);
+  threeRenderer.render(threeScene, threeCamera);
+  ctx.drawImage(threeCanvas, 0, 0, cv.width, cv.height);
+}
+
+/* ==========================================================================
+   PARTE 15 — DESENHO VETORIAL
    ========================================================================== */
 const rX = (p,a) => { const c = Math.cos(a), s = Math.sin(a); return [p[0], p[1]*c - p[2]*s, p[1]*s + p[2]*c]; };
 const rY = (p,a) => { const c = Math.cos(a), s = Math.sin(a); return [p[0]*c + p[2]*s, p[1], p[2]*c - p[0]*s]; };
@@ -653,7 +1061,6 @@ function solid(faces, tf, color, v, opts = {}) {
     if (opts.edge) poly(q.pts, null, '#14101c55', v.U*.022*state.look.contorno);
   }
 }
-
 function poseR6(pose, t) {
   const s = Math.sin(t*4), c = Math.cos(t*4), D = Math.PI/180;
   const P = { ar:[s*2,3], al:[-s*2,3], lr:[0,0], ll:[0,0], head:[Math.sin(t*1.7)*3, Math.sin(t*.9)*7, 0], turn:0, lean:0 };
@@ -677,7 +1084,6 @@ function poseR6(pose, t) {
   P.turn *= D; P.lean *= D;
   return P;
 }
-
 function drawR6(sc, t, mouth, v, logo) {
   const L = state.look, P = poseR6(sc.pose, t);
   const yaw = Math.sin(t*.6)*.16 + P.turn;
@@ -720,7 +1126,10 @@ function drawR6(sc, t, mouth, v, logo) {
   const torso = () => {
     solid(prism(-1,1,2,4,-.5,.5), root, L.camisa, v, { edge });
     torsoDecals(root, v, logo);
-    if (L.extra === 'cachecol') { solid(prism(-.72,.72,3.74,4.08,-.6,.62), root, L.corExtra, v, { edge }); solid(box(.2,.55,3.0,3.75,.52,.64), root, L.corExtra, v, { edge }); }
+    if (L.extra === 'cachecol') {
+      solid(prism(-.72,.72,3.74,4.08,-.6,.62), root, L.corExtra, v, { edge });
+      solid(box(.2,.55,3.0,3.75,.52,.64), root, L.corExtra, v, { edge });
+    }
     if (L.extra === 'gravata') poly([[-.1,3.9],[.1,3.9],[.2,2.75],[0,2.5],[-.2,2.75]].map(([x,y]) => project(root([x,y,.52]),v)), L.corExtra);
   };
   const neck = (p) => root(add3(rZ(rY(rX(sub3(p,[0,4,0]), P.head[0]), P.head[1]), P.head[2]), [0,4,0]));
@@ -734,7 +1143,6 @@ function drawR6(sc, t, mouth, v, logo) {
   if (L.extra === 'capa') items.push({ z:-10, draw: () => solid([[[-1.05,3.95,-.55],[1.05,3.95,-.55],[1.6,.7,-1.1],[-1.6,.7,-1.1]]], root, L.corExtra, v, { double:true, edge }) });
   items.sort((a,b) => a.z - b.z).forEach(i => i.draw());
 }
-
 function torsoDecals(tf, v, logo) {
   const L = state.look;
   if (dot3(sub3(tf([0,3,1.5]), tf([0,3,.5])), sub3(CAM, tf([0,3,.5]))) <= 0) return;
@@ -742,22 +1150,27 @@ function torsoDecals(tf, v, logo) {
   const q = (pts, c) => poly(pts.map(([a,b]) => F(a,b)), c);
   if (L.roupa === 'listrada') for (let w = .16; w < .95; w += .26) q([[0,w],[1,w],[1,w+.12],[0,w+.12]], L.detalhe);
   if (L.roupa === 'xadrez') {
-    for (let i = 0; i < 4; i++) { q([[i*.25,0],[i*.25+.12,0],[i*.25+.12,1],[i*.25,1]], L.detalhe);
-      q([[0,i*.25],[1,i*.25],[1,i*.25+.12],[0,i*.25+.12]], L.detalhe); }
+    for (let i = 0; i < 4; i++) {
+      q([[i*.25,0],[i*.25+.12,0],[i*.25+.12,1],[i*.25,1]], L.detalhe);
+      q([[0,i*.25],[1,i*.25],[1,i*.25+.12],[0,i*.25+.12]], L.detalhe);
+    }
   }
   if (L.roupa === 'bolinhas') for (let i = 0; i < 9; i++) dot(...F((i%3)*.33+.17, Math.floor(i/3)*.33+.17), v.U*.05, L.detalhe);
-  if (L.roupa === 'jaqueta') { q([[.3,0],[.7,0],[.62,1],[.38,1]], L.detalhe); }
+  if (L.roupa === 'jaqueta') q([[.3,0],[.7,0],[.62,1],[.38,1]], L.detalhe);
   if (L.roupa === 'terno') { q([[.3,0],[.7,0],[.5,.72]], '#f4f4f6'); q([[.46,.04],[.54,.04],[.58,.55],[.5,.66],[.42,.55]], L.detalhe); }
-  if (L.roupa === 'moletom') { q([[.2,.62],[.8,.62],[.86,.92],[.14,.92]], shade(L.camisa,.84)); }
-  if (L.roupa === 'regata') { q([[.28,0],[.72,0],[.62,.2],[.38,.2]], L.pele); }
-  if (L.roupa === 'colete') { q([[.28,0],[.72,0],[.62,.72],[.38,.72]], L.detalhe); }
-  if (L.roupa === 'social') { q([[.4,0],[.6,0],[.5,.7]], '#fff'); }
-  if (L.roupa === 'polo') { q([[.4,.02],[.6,.02],[.6,.15],[.4,.15]], L.detalhe); }
+  if (L.roupa === 'moletom') q([[.2,.62],[.8,.62],[.86,.92],[.14,.92]], shade(L.camisa,.84));
+  if (L.roupa === 'regata') q([[.28,0],[.72,0],[.62,.2],[.38,.2]], L.pele);
+  if (L.roupa === 'colete') q([[.28,0],[.72,0],[.62,.72],[.38,.72]], L.detalhe);
+  if (L.roupa === 'social') q([[.4,0],[.6,0],[.5,.7]], '#fff');
+  if (L.roupa === 'polo') q([[.4,.02],[.6,.02],[.6,.15],[.4,.15]], L.detalhe);
   if (L.roupa === 'esportiva') { q([[0,.5],[1,.5],[1,.62],[0,.62]], L.detalhe); q([[.4,0],[.6,0],[.6,.8],[.4,.8]], L.detalhe); }
-  if (L.roupa === 'macacao') { q([[.25,.15],[.75,.15],[.75,.9],[.25,.9]], L.detalhe); }
-  if (L.roupa === 'armadura') { q([[.2,.1],[.8,.1],[.8,.9],[.2,.9]], L.detalhe); for (let i = 0; i < 3; i++) line([F(.2,.3+i*.22),F(.8,.3+i*.22)], v.U*.03, shade(L.detalhe,.5)); }
-  if (L.roupa === 'pijama') { for (let i = 0; i < 5; i++) dot(...F(.15+i*.17, .3), v.U*.05, L.detalhe); }
-  if (L.roupa === 'fantasia') { for (let i = 0; i < 12; i++) dot(...F(Math.random(), Math.random()), v.U*.04, L.detalhe); }
+  if (L.roupa === 'macacao') q([[.25,.15],[.75,.15],[.75,.9],[.25,.9]], L.detalhe);
+  if (L.roupa === 'armadura') {
+    q([[.2,.1],[.8,.1],[.8,.9],[.2,.9]], L.detalhe);
+    for (let i = 0; i < 3; i++) line([F(.2,.3+i*.22),F(.8,.3+i*.22)], v.U*.03, shade(L.detalhe,.5));
+  }
+  if (L.roupa === 'pijama') for (let i = 0; i < 5; i++) dot(...F(.15+i*.17, .3), v.U*.05, L.detalhe);
+  if (L.roupa === 'fantasia') for (let i = 0; i < 12; i++) dot(...F(Math.random(), Math.random()), v.U*.04, L.detalhe);
   if (L.roupa === 'lisa') line([F(.34,.02),F(.5,.14),F(.66,.02)], v.U*.07, shade(L.camisa,.7));
   if (L.roupa === 'icone' && logo) {
     const a = F(.24,.2), b = F(.76,.2), c = F(.24,.72);
@@ -765,7 +1178,6 @@ function torsoDecals(tf, v, logo) {
     ctx.drawImage(logo,0,0,100,100); ctx.restore();
   }
 }
-
 function headR6(tf, v, sc, t, mouth) {
   const L = state.look, edge = L.contorno > 0;
   const R = .66, hat = L.chapeu, hc = L.corCabelo;
@@ -774,10 +1186,8 @@ function headR6(tf, v, sc, t, mouth) {
   const feature = (pts, w, c = ink) => line(pts.map(([x,y]) => front(x,y)), U*w, c);
   const disc = (cx, cy, rx, ry, c) => poly([...Array(16)].map((_,i) => front(cx + Math.cos(i/16*6.283)*rx, cy + Math.sin(i/16*6.283)*ry, R+.02)), c);
   const wide = sc.pose === 'surpreso' ? 1.3 : 1;
-
   if (['longo','curto','topete','coque','rabo'].includes(L.cabelo)) solid(lathe([[.7,4.45],[.71,5.1]], 14, false, false, Math.PI*.55, Math.PI*1.45), tf, hc, v, { double:true });
   solid(lathe([[.46,4.0],[.62,4.07],[R,4.2],[R,5.05],[.62,5.18],[.46,5.25]], 22), tf, L.pele, v);
-
   for (const d of [-1,1]) {
     const ex = d*.23, ey = 4.74;
     if (blink || L.olhos === 'felizes') feature([[ex-.09,ey-.02],[ex,ey+.08],[ex+.09,ey-.02]], .055);
@@ -793,7 +1203,6 @@ function headR6(tf, v, sc, t, mouth) {
   else if (L.rosto === 'dentes') poly([[-.22,4.48],[.22,4.48],[.14,4.34],[0,4.3],[-.14,4.34]].map(([x,y]) => front(x,y)), '#fff', ink, U*.045);
   else feature([[-.22,4.48],[-.12,4.4],[0,4.37],[.12,4.4],[.22,4.48]], .055);
   if (L.rosto === 'corado') { disc(-.4,4.52,.1,.055,'#ff6f8c88'); disc(.4,4.52,.1,.055,'#ff6f8c88'); }
-
   const cap = [[.7,4.98],[.7,5.16],[.56,5.33],[.3,5.4]];
   if (['curto','topete','longo','coque','rabo'].includes(L.cabelo)) solid(lathe(cap, 18, true, false), tf, hc, v);
   if (L.cabelo === 'longo') for (const d of [-1,1]) solid(box(d*.72-.11, d*.72+.11, 4.0, 5.05, -.2, .3), tf, hc, v, { edge });
@@ -805,11 +1214,10 @@ function headR6(tf, v, sc, t, mouth) {
   if (L.cabelo === 'cacheado') {
     const curls = [];
     for (let i = 0; i < 12; i++) { const a = i/12*6.283; curls.push([Math.sin(a)*.58, 5.12 + (Math.cos(a) < 0 ? -.18 : .06), Math.cos(a)*.58, .25]); }
-    curls.sort((a,b) => tf(a)[2] - tf(b)[2]).forEach(([x,y,z,r]) => dot(...front(x,y,z), U*r, hc));
+    curls.sort((a,b) => tf(a)[2] - tf(b)[2]).forEach(([x,y,z,r]) => dot(...front(x,y), U*r, hc));
   }
-  if (L.cabelo === 'afro') [[0,5.45,0,.55],[-.55,5.2,-.1,.45],[.55,5.2,-.1,.45],[0,5.15,-.55,.5]].forEach(([x,y,z,r]) => dot(...front(x,y,z), U*r, hc));
+  if (L.cabelo === 'afro') [[0,5.45,0,.55],[-.55,5.2,-.1,.45],[.55,5.2,-.1,.45],[0,5.15,-.55,.5]].forEach(([x,y,z,r]) => dot(...front(x,y), U*r, hc));
   if (L.cabelo === 'espetado') for (const [x,z] of [[-.35,.3],[0,.4],[.35,.3],[-.3,-.15],[.3,-.15]]) solid(lathe([[.2,5.3],[.01,5.85]], 8), (p) => tf(add3(p,[x,0,z])), hc, v);
-
   const c = L.corChapeu;
   if (hat === 'bone') { solid(lathe([[.71,5.0],[.7,5.2],[.52,5.45],[.22,5.55]], 18), tf, c, v); }
   if (hat === 'cartola') { solid(lathe([[1.0,5.08],[1.0,5.18]], 18), tf, c, v); solid(lathe([[.6,5.18],[.64,6.15]], 18), tf, c, v); }
@@ -820,7 +1228,6 @@ function headR6(tf, v, sc, t, mouth) {
   if (hat === 'palha') { solid(lathe([[1.25,5.06],[1.22,5.13]], 18), tf, '#e2b65c', v); solid(lathe([[.66,5.13],[.58,5.6],[.4,5.7]], 18), tf, '#ecc572', v); }
   if (hat === 'coroa') solid(lathe([[.58,5.2],[.66,5.5]], 18, false), tf, '#ffcb2e', v);
   if (hat === 'fones') for (const d of [-1,1]) solid(box(d*.76-.14, d*.76+.14, 4.45, 5.05, -.26, .26), tf, c, v, { edge });
-
   if (['coracao','estrela'].includes(L.oculos)) for (const d of [-1,1]) poly(lens(L.oculos, d*.25, 4.74, .23).map(([x,y]) => front(x,y)), L.oculos === 'coracao' ? '#ff4f7bdd' : '#ffd23fdd', '#14141c', U*.035);
   else if (L.oculos !== 'nenhum') {
     const frame = L.oculos === 'nerd' ? '#2a1a14' : L.oculos === 'redondo' ? '#c99a2e' : '#14141c';
@@ -832,17 +1239,14 @@ function headR6(tf, v, sc, t, mouth) {
     line([front(-.07,4.77), front(0,4.8), front(.07,4.77)], U*.05, frame);
   }
 }
-
 const lens = (kind, x, y, r) => [...Array(20)].map((_,i) => {
   const a = i/20*Math.PI*2;
   if (kind === 'estrela') { const k = i%4 === 0 ? 1.15 : i%2 ? .75 : .55; return [x + Math.sin(a)*r*k, y + Math.cos(a)*r*k]; }
   return [x + Math.sin(a)**3*r, y + (13*Math.cos(a)-5*Math.cos(2*a)-2*Math.cos(3*a)-Math.cos(4*a))/16*r];
 });
-
-/* Personagem 2D (chibi, palito, etc) — versão simplificada */
 function drawSimple2D(sc, t, mouth, v) {
   const L = state.look;
-  const U = v.U, D = Math.PI/180;
+  const U = v.U;
   const pose = poseR6(sc.pose, t);
   const cx = v.cx, hipY = v.base - U*1.4;
   oval(cx, v.base, U*1.6, U*.26, '#00000040');
@@ -851,7 +1255,6 @@ function drawSimple2D(sc, t, mouth, v) {
   if (state.style === 'neon') { ctx.shadowColor = '#3df5ff'; ctx.shadowBlur = U*.3; }
   const limb = (pts, w, c) => { if (lw) line(pts, w + lw*1.5, ink); line(pts, w, c); };
   const legLen = U*1.1, armLen = U*.9, torsoH = U*1.85, torsoW = U*1.6*L.largura;
-  // pernas
   for (const [side, key] of [[1,'lr'],[-1,'ll']]) {
     const a1 = pose[key][0];
     const ex = cx + side*torsoW*.28 + Math.sin(a1)*legLen*.5;
@@ -861,10 +1264,8 @@ function drawSimple2D(sc, t, mouth, v) {
     limb([[cx+side*torsoW*.28, hipY], [ex, ey], [fx, fy]], U*.42, L.calca);
     rrect(fx - U*.25, fy - U*.1, U*.5, U*.26, U*.12, L.sapato, ink, lw*.6);
   }
-  // tronco
   if (!stick) rrect(cx - torsoW/2, hipY - torsoH, torsoW, torsoH, U*.2, L.camisa, ink, lw);
   else line([[cx, hipY], [cx, hipY - torsoH]], U*.17, ink);
-  // braços
   for (const [side, key] of [[1,'ar'],[-1,'al']]) {
     const a1 = pose[key][0];
     const ex = cx + side*torsoW*.5 + Math.sin(a1)*armLen*.5;
@@ -874,26 +1275,21 @@ function drawSimple2D(sc, t, mouth, v) {
     limb([[cx+side*torsoW*.5, hipY - torsoH + U*.3], [ex, ey], [fx, fy]], U*.32, L.pele);
     dot(fx, fy, U*.2, L.pele);
   }
-  // cabeça
   const headR = U*.98*L.cabeca;
   const headY = hipY - torsoH - headR*.8;
   ctx.save(); ctx.translate(cx, headY);
   dot(0, 0, headR, L.pele);
   if (lw) { ctx.strokeStyle = ink; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(0,0,headR,0,7); ctx.stroke(); }
-  // cabelo
   ctx.beginPath(); ctx.arc(0, 0, headR*1.06, Math.PI*1.05, Math.PI*1.95); ctx.closePath();
   ctx.fillStyle = L.corCabelo; ctx.fill();
   if (lw) { ctx.strokeStyle = ink; ctx.lineWidth = lw; ctx.stroke(); }
-  // olhos
   for (const d of [-1,1]) {
     if (L.olhos === 'anime') { dot(d*headR*.35, -headR*.1, headR*.18, '#fff'); dot(d*headR*.35, -headR*.08, headR*.12, '#3b4fd8'); dot(d*headR*.35, -headR*.08, headR*.06, '#000'); }
     else if (L.olhos === 'grandes') { dot(d*headR*.35, -headR*.1, headR*.2, '#fff'); dot(d*headR*.35, -headR*.1, headR*.09, ink); }
     else oval(d*headR*.35, -headR*.1, headR*.09, headR*.14, ink);
   }
-  // boca
   if (mouth > .1) dot(0, headR*.35, headR*.2*(0.5+mouth), '#5c1a26');
   else line([[-headR*.2, headR*.32], [0, headR*.4], [headR*.2, headR*.32]], headR*.07, ink);
-  // chapéu
   if (L.chapeu !== 'nenhum') {
     const c = L.corChapeu;
     if (L.chapeu === 'bone') { ctx.beginPath(); ctx.arc(0, -headR*.4, headR*.95, Math.PI, 0); ctx.closePath(); ctx.fillStyle = c; ctx.fill(); }
@@ -904,19 +1300,15 @@ function drawSimple2D(sc, t, mouth, v) {
   ctx.restore();
   ctx.shadowBlur = 0;
 }
-
-/* Desenho mestre do personagem */
 function drawCharacter(sc, t, mouth, v, logo) {
   if (state.style === 'r6' || state.style === 'r15') drawR6(sc, t, mouth, v, logo);
   else drawSimple2D(sc, t, mouth, v);
 }
-
-/* Fundos desenhados (offline) */
 function drawBg(kind, t, W, H) {
   const floor = H*.74;
   const G = { sala:['#8f7ac4','#b7a2e0'], cidade:['#ff8f6b','#ffd0a1'], espaco:['#070920','#2a2266'],
     natureza:['#62bff0','#d4f3ff'], laboratorio:['#8fd3cc','#d5f1ee'], oceano:['#1a93c2','#06395a'],
-    praia:['#59c3f3','#ffe9bf'], noite:['#070a1f','#2a2f6b'], default:['#333','#555'] }[kind] || ['#333','#555'];
+    praia:['#59c3f3','#ffe9bf'], noite:['#070a1f','#2a2f6b'] }[kind] || ['#333','#555'];
   const g = ctx.createLinearGradient(0,0,0,floor); g.addColorStop(0,G[0]); g.addColorStop(1,G[1]);
   rect(0,0,W,H,g);
   dot(W*.8, H*.13, H*.06, '#ffe372');
@@ -925,183 +1317,27 @@ function drawBg(kind, t, W, H) {
 }
 
 /* ==========================================================================
-   PARTE 14 — MOTOR 3D (Three.js carregado dinamicamente)
-   ========================================================================== */
-let THREE = null, threeCanvas = null, threeRenderer = null, threeScene = null, threeCamera = null;
-let threeAnim = null, threeBuilding = false, threeReady = false;
-
-async function ensureThree() {
-  if (threeReady) return;
-  status('Carregando motor 3D...');
-  THREE = await import('https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js');
-  threeCanvas = document.createElement('canvas');
-  threeRenderer = new THREE.WebGLRenderer({ canvas: threeCanvas, antialias: true, alpha: false });
-  threeRenderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  threeRenderer.shadowMap.enabled = true;
-  threeRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  threeReady = true;
-}
-
-function makeR6(THREE, look) {
-  const L = { pele:'#ffcc99', camisa:'#2f7de1', calca:'#2b3348', sapato:'#1b1d27', corCabelo:'#4a2c1d', ...look };
-  const mat = (c) => new THREE.MeshStandardMaterial({ color:c, roughness:.85 });
-  const part = (w,h,d,c) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat(c)); m.castShadow = true; m.receiveShadow = true; return m; };
-  const root = new THREE.Group();
-  const torso = part(2,2,1,L.camisa); torso.position.y = 3; root.add(torso);
-  const head = new THREE.Group(); head.position.y = 4.65;
-  head.add(part(1.3,1.3,1.3,L.pele));
-  for (const dx of [-.3,.3]) { const e = new THREE.Mesh(new THREE.SphereGeometry(.09,12,8), new THREE.MeshBasicMaterial({ color:0x1f1a22 })); e.position.set(dx,.1,.66); head.add(e); }
-  if (L.cabelo === 'longo' || L.cabelo === 'moicano') { const h = part(1.35,.3,1.35,L.corCabelo); h.position.y = .65; head.add(h); }
-  root.add(head);
-  const limb = (x,y,c,len=2) => { const p = new THREE.Group(); p.position.set(x,y,0); const m = part(1,len,1,c); m.position.y = -len/2; p.add(m); root.add(p); return p; };
-  const armL = limb(-1.5, 3.5, L.pele);
-  const armR = limb( 1.5, 3.5, L.pele);
-  const legL = limb(-.5, 2.0, L.calca);
-  const legR = limb( .5, 2.0, L.calca);
-  for (const leg of [legL, legR]) { const s = part(1,.35,1.35,L.sapato); s.position.set(0,-2.1,.15); leg.add(s); }
-  root.userData.bones = { torso, head, armL, armR, legL, legR };
-  return root;
-}
-
-function buildObbyScene(data) {
-  return new Promise(async (resolve) => {
-    await ensureThree();
-    if (threeScene) threeScene.traverse(o => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
-    threeScene = new THREE.Scene();
-    const W = cv.width, H = cv.height;
-    threeRenderer.setSize(W, H, false);
-    threeCamera = new THREE.PerspectiveCamera(60, W/H, .1, 500);
-    const cam = data.camera || { mode:'follow', height:6, distance:10 };
-    // céu
-    const sky = data.sky || { top:'#87ceeb', bottom:'#ffcc99' };
-    threeScene.background = new THREE.Color(sky.bottom || '#87ceeb');
-    // luzes
-    threeScene.add(new THREE.AmbientLight(0xffffff, .75));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.2);
-    sun.position.set(10, 20, 10); sun.castShadow = true;
-    sun.shadow.camera.left = -20; sun.shadow.camera.right = 20;
-    sun.shadow.camera.top = 20; sun.shadow.camera.bottom = -20;
-    threeScene.add(sun);
-    // chão (se houver)
-    if (data.ground) {
-      const g = new THREE.Mesh(new THREE.PlaneGeometry(80,80), new THREE.MeshStandardMaterial({ color:data.ground.color || '#3a3a5a', roughness:.95 }));
-      g.rotation.x = -Math.PI/2; g.position.y = -0.02; g.receiveShadow = true; threeScene.add(g);
-    }
-    // plataformas
-    const anims = [];
-    for (const p of data.platforms || []) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(p.w||4, p.h||1, p.d||4), new THREE.MeshStandardMaterial({ color:p.color||'#ff6b9d', roughness:.6 }));
-      mesh.position.set(p.x||0, p.y||0, p.z||0); mesh.castShadow = mesh.receiveShadow = true;
-      threeScene.add(mesh);
-      if (p.move === 'bob') anims.push({ mesh, type:'bob', base:p.y||0, speed:p.speed||1 });
-      if (p.move === 'slide') anims.push({ mesh, type:'slide', base:p.x||0, speed:p.speed||1 });
-    }
-    // obstáculos
-    for (const o of data.obstacles || []) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(o.w||2, o.h||2, o.d||2), new THREE.MeshStandardMaterial({ color:o.color||'#ff4444', emissive:o.color||'#ff4444', emissiveIntensity:.2 }));
-      mesh.position.set(o.x||0, o.y||0, o.z||0); mesh.castShadow = true;
-      threeScene.add(mesh);
-      if (o.type === 'spinner' || o.type === 'saw') anims.push({ mesh, type:'spin', speed:o.speed||2 });
-    }
-    // moedas
-    const coinMat = new THREE.MeshStandardMaterial({ color:'#ffd700', emissive:'#ffcc00', emissiveIntensity:.5, metalness:.7, roughness:.3 });
-    const coins = (data.coins || []).map(c => {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(.4,.4,.1,16), coinMat);
-      m.position.set(c.x||0, c.y||2, c.z||0); m.rotation.x = Math.PI/2;
-      threeScene.add(m); return m;
-    });
-    if (coins.length) anims.push({ type:'coins', coins });
-    // decorações
-    for (const d of data.decorations || []) {
-      if (d.type === 'tree') {
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.3,.3,2,8), new THREE.MeshStandardMaterial({ color:'#6b4a2f' }));
-        trunk.position.set(d.x||0, (d.y||0)+1, d.z||0); trunk.castShadow = true; threeScene.add(trunk);
-        const leaves = new THREE.Mesh(new THREE.SphereGeometry(1.2, 12, 10), new THREE.MeshStandardMaterial({ color:'#2f8f4e' }));
-        leaves.position.set(d.x||0, (d.y||0)+2.8, d.z||0); leaves.castShadow = true; threeScene.add(leaves);
-      } else if (d.type === 'sign') {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(.15,2,.15), new THREE.MeshStandardMaterial({ color:'#444' }));
-        post.position.set(d.x||0, (d.y||0)+1, d.z||0); threeScene.add(post);
-        const board = new THREE.Mesh(new THREE.BoxGeometry(1.5,1,.1), new THREE.MeshStandardMaterial({ color:'#ffcc00' }));
-        board.position.set(d.x||0, (d.y||0)+2.2, d.z||0); threeScene.add(board);
-      } else if (d.type === 'cloud') {
-        for (const dx of [-.6,0,.6]) { const p = new THREE.Mesh(new THREE.SphereGeometry(.8, 8, 8), new THREE.MeshBasicMaterial({ color:0xffffff })); p.position.set((d.x||0)+dx, (d.y||5)+.3, d.z||0); threeScene.add(p); }
-      }
-    }
-    // personagens
-    const chars = [];
-    for (const c of data.characters || []) {
-      const rig = makeR6(THREE, c.look || state.look);
-      rig.position.set(c.x||0, c.y||1, c.z||0);
-      rig.userData.animation = c.animation || 'idle';
-      rig.userData.basePos = rig.position.clone();
-      threeScene.add(rig);
-      chars.push(rig);
-    }
-    // câmera posiciona
-    const hero = chars[0];
-    const updateCamera = (t) => {
-      if (!hero) { threeCamera.position.set(0,6,12); threeCamera.lookAt(0,1,0); return; }
-      if (cam.mode === 'orbit') {
-        const r = cam.distance || 10, a = t*.3;
-        threeCamera.position.set(Math.sin(a)*r, (cam.height||6), Math.cos(a)*r);
-        threeCamera.lookAt(hero.position.x, hero.position.y+1, hero.position.z);
-      } else {
-        // follow: atrás do herói, olhando pra frente
-        threeCamera.position.set(hero.position.x, hero.position.y + (cam.height||6), hero.position.z + (cam.distance||10));
-        threeCamera.lookAt(hero.position.x, hero.position.y + 1, hero.position.z - 5);
-      }
-    };
-    threeAnim = { anims, chars, updateCamera };
-    resolve();
-  });
-}
-
-function draw3D(t) {
-  if (!threeRenderer || !threeScene || !threeAnim) return;
-  const { anims, chars, updateCamera } = threeAnim;
-  for (const a of anims) {
-    if (a.type === 'bob') a.mesh.position.y = a.base + Math.sin(t*a.speed*2)*.5;
-    else if (a.type === 'slide') a.mesh.position.x = a.base + Math.sin(t*a.speed)*3;
-    else if (a.type === 'spin') a.mesh.rotation.y += .05 * a.speed;
-    else if (a.type === 'coins') a.coins.forEach((c,i) => { c.rotation.z += .08; c.position.y += Math.sin(t*2+i)*.01; });
-  }
-  for (const rig of chars) {
-    const b = rig.userData.bones, anim = rig.userData.animation;
-    const s = Math.sin(t*5);
-    if (anim === 'run') { b.legL.rotation.x = s*.7; b.legR.rotation.x = -s*.7; b.armL.rotation.x = -s*.6; b.armR.rotation.x = s*.6; }
-    else if (anim === 'wave') { b.armR.rotation.z = -Math.PI/2 + Math.sin(t*8)*.3; }
-    else if (anim === 'jump') { b.legL.rotation.x = -1; b.legR.rotation.x = -1; b.armL.rotation.x = -2; b.armR.rotation.x = -2; }
-    else { b.torso.position.y = 3 + Math.sin(t*2)*.02; b.head.rotation.y = Math.sin(t*1.3)*.1; }
-    // movimento contínuo estilo obby
-    if (anim === 'run') rig.position.z -= .03;
-  }
-  updateCamera(t);
-  threeRenderer.render(threeScene, threeCamera);
-  ctx.drawImage(threeCanvas, 0, 0, cv.width, cv.height);
-}
-
-/* ==========================================================================
-   PARTE 15 — LEGENDA
+   PARTE 16 — LEGENDA
    ========================================================================== */
 function drawCaption(sc, t, dt) {
   if (state.legenda === 'nao' || !sc.narration) return;
   const W = cv.width, H = cv.height;
-  const words = sc.narration.split(/\s+/);
+  const words = sc.narration.split(/\s+/).filter(Boolean);
+  if (!words.length) return;
   const totalDur = sc.duration || 3;
-  const elapsed = dt;
   const perWord = totalDur / Math.max(1, words.length);
-  const idx = Math.min(words.length-1, Math.floor(elapsed / perWord));
+  const idx = Math.min(words.length-1, Math.floor(dt / perWord));
   const size = Math.round(W*.062);
   ctx.font = `800 ${size}px "Baloo 2", Manrope, sans-serif`;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const line = words.map((w,i) => ({ w, i })).slice(Math.max(0, idx-2), idx+3).map(x => x.w).join(' ');
+  const start = Math.max(0, idx-2);
+  const line = words.slice(start, idx+3).join(' ');
   const y = H - size*1.8;
   ctx.lineWidth = size*.15; ctx.strokeStyle = '#000'; ctx.strokeText(line, W/2, y);
   ctx.fillStyle = state.cap; ctx.fillText(line, W/2, y);
-  // destaque karaokê
-  if (idx >= 0 && words[idx]) {
-    const pre = words.slice(Math.max(0, idx-2), idx).join(' ');
-    const preW = ctx.measureText(pre + ' ').width;
+  if (words[idx]) {
+    const pre = words.slice(start, idx).join(' ');
+    const preW = pre ? ctx.measureText(pre + ' ').width : 0;
     const wW = ctx.measureText(words[idx]).width;
     const total = ctx.measureText(line).width;
     const left = W/2 - total/2 + preW;
@@ -1109,7 +1345,6 @@ function drawCaption(sc, t, dt) {
     ctx.strokeText(words[idx], left + wW/2, y);
     ctx.fillText(words[idx], left + wW/2, y);
   }
-  // marca d'água
   if (state.wm) {
     ctx.font = `600 ${Math.round(W*.035)}px Manrope, sans-serif`;
     ctx.fillStyle = '#ffffffaa'; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
@@ -1118,24 +1353,24 @@ function drawCaption(sc, t, dt) {
 }
 
 /* ==========================================================================
-   PARTE 16 — RENDER LOOP
+   PARTE 17 — RENDER LOOP
    ========================================================================== */
 function sceneIndexAt(t) {
   let acc = 0;
   for (let i = 0; i < scenes.length; i++) { acc += scenes[i].duration || 3; if (t < acc) return i; }
-  return scenes.length - 1;
+  return Math.max(0, scenes.length - 1);
 }
 function sceneLocalTime(t) {
   let acc = 0;
   for (const sc of scenes) { if (t < acc + (sc.duration||3)) return t - acc; acc += sc.duration||3; }
   return 0;
 }
-
 async function draw(t) {
   if (!scenes.length) {
     ctx.fillStyle = '#111'; ctx.fillRect(0,0,cv.width,cv.height);
     ctx.fillStyle = '#555'; ctx.font = `600 ${Math.round(cv.height*.04)}px Manrope`;
-    ctx.textAlign = 'center'; ctx.fillText('VidMaker — crie um vídeo na aba Criar', cv.width/2, cv.height/2);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('VidMaker — crie um vídeo na aba Criar', cv.width/2, cv.height/2);
     return;
   }
   const idx = sceneIndexAt(t);
@@ -1143,13 +1378,12 @@ async function draw(t) {
   const localT = sceneLocalTime(t);
   const W = cv.width, H = cv.height;
   if (sc.engine === 'three' && sc.scene3d) {
-    if (!threeScene || threeBuilding === false) {
-      // construído uma vez por cena
-      if (!sc._built) {
-        threeBuilding = true; sc._built = true;
-        await buildObbyScene(sc.scene3d);
-        threeBuilding = false;
-      }
+    if (current3DSceneIdx !== idx || !sc._built) {
+      sc._built = true;
+      current3DSceneIdx = idx;
+      status('Construindo cena 3D...');
+      try { await buildObbyScene(sc.scene3d); } catch (e) { console.error(e); }
+      status('');
     }
     draw3D(t);
   } else {
@@ -1161,7 +1395,8 @@ async function draw(t) {
   }
   drawCaption(sc, t, localT);
 }
-
+function totalDuration() { return scenes.reduce((s,c) => s + (c.duration||3), 0); }
+function fmt(s) { const m = Math.floor(s/60), sec = Math.floor(s%60); return m + ':' + String(sec).padStart(2,'0'); }
 function frame(now) {
   if (!playing) return;
   const t = (now - startedAt) / 1000 + offset;
@@ -1169,19 +1404,15 @@ function frame(now) {
   if (t >= total) { stop(); return; }
   $('#seek').value = Math.round(t / total * 1000);
   $('#time').textContent = fmt(t) + ' / ' + fmt(total);
-  draw(t);
+  draw(t).catch(console.error);
   raf = requestAnimationFrame(frame);
 }
-function totalDuration() { return scenes.reduce((s,c) => s + (c.duration||3), 0); }
-function fmt(s) { const m = Math.floor(s/60), sec = Math.floor(s%60); return m + ':' + String(sec).padStart(2,'0'); }
-
 function buildAudioBuffer() {
   if (!audioPCM) { buffer = null; return; }
   if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
   buffer = actx.createBuffer(1, audioPCM.length, audioSR);
   buffer.copyToChannel(audioPCM, 0);
 }
-
 function play() {
   if (!scenes.length) return;
   if (!buffer) buildAudioBuffer();
@@ -1199,30 +1430,29 @@ function play() {
 function stop() {
   playing = false; cancelAnimationFrame(raf);
   if (sourceNode) { try { sourceNode.stop(); } catch (e) {} sourceNode = null; }
-  if (buffer) offset = 0;
+  offset = 0;
   $('#play').innerHTML = '<svg class="i"><use href="#i-play"/></svg>';
   $('#seek').value = 0; $('#time').textContent = '0:00';
-  draw(0);
+  draw(0).catch(console.error);
 }
 function enablePlayback() {
   $('#play').disabled = false; $('#seek').disabled = false; $('#export').disabled = false;
   $('#play').innerHTML = '<svg class="i"><use href="#i-play"/></svg>';
-  draw(0);
-  $('#seek').max = 1000;
+  draw(0).catch(console.error);
 }
 $('#play').addEventListener('click', () => { playing ? stop() : play(); });
 $('#seek').addEventListener('input', (e) => {
   const total = totalDuration(); offset = e.target.value / 1000 * total;
   if (playing) { try { sourceNode?.stop(); } catch (e) {} play(); }
-  else draw(offset);
+  else draw(offset).catch(console.error);
 });
 
 /* ==========================================================================
-   PARTE 17 — EXPORTAR
+   PARTE 18 — EXPORTAR
    ========================================================================== */
 $('#export').addEventListener('click', async () => {
   if (!scenes.length) return;
-  const wasPlaying = playing; if (wasPlaying) stop();
+  if (playing) stop();
   recording = true; recChunks = [];
   const stream = cv.captureStream(30);
   const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
@@ -1241,14 +1471,14 @@ $('#export').addEventListener('click', async () => {
   const loop = async () => {
     const t = (performance.now() - startT) / 1000;
     if (t >= total) { recorder.stop(); status(''); return; }
-    await draw(t);
+    try { await draw(t); } catch (e) {}
     setTimeout(loop, frameMs);
   };
   loop();
 });
 
 /* ==========================================================================
-   PARTE 18 — UI: NAVEGAÇÃO, CONTROLES
+   PARTE 19 — UI: NAVEGAÇÃO
    ========================================================================== */
 $$('#nav button').forEach(b => b.addEventListener('click', () => {
   $$('#nav button').forEach(x => x.classList.remove('on'));
@@ -1256,7 +1486,6 @@ $$('#nav button').forEach(b => b.addEventListener('click', () => {
   $$('.tab').forEach(t => t.classList.remove('on'));
   $('#t-' + b.dataset.t).classList.add('on');
 }));
-
 $$('#mode button').forEach(b => b.addEventListener('click', () => {
   $$('#mode button').forEach(x => x.classList.remove('on'));
   b.classList.add('on'); state.mode = b.dataset.v;
@@ -1272,23 +1501,22 @@ $$('#aspect button').forEach(b => b.addEventListener('click', () => {
   b.classList.add('on'); state.aspect = b.dataset.v;
   resizeCanvas(); saveState();
 }));
-
 function resizeCanvas() {
   const s = $('#screen').getBoundingClientRect();
   let w, h;
-  if (state.aspect === '9:16') {
-    h = Math.min(s.height, s.width*16/9); w = h*9/16;
-  } else {
-    w = Math.min(s.width, s.height*16/9); h = w*9/16;
-  }
+  if (state.aspect === '9:16') { h = Math.min(s.height, s.width*16/9); w = h*9/16; }
+  else { w = Math.min(s.width, s.height*16/9); h = w*9/16; }
   cv.width = state.res === '1080' ? (state.aspect === '9:16' ? 1080 : 1920) : (state.aspect === '9:16' ? 720 : 1280);
   cv.height = state.res === '1080' ? (state.aspect === '9:16' ? 1920 : 1080) : (state.aspect === '9:16' ? 1280 : 720);
   cv.style.width = w + 'px'; cv.style.height = h + 'px';
-  draw(offset);
+  if (threeCamera) { threeCamera.aspect = cv.width/cv.height; threeCamera.updateProjectionMatrix(); }
+  draw(offset).catch(console.error);
 }
 window.addEventListener('resize', resizeCanvas);
 
-/* Boneco: modelos */
+/* ==========================================================================
+   PARTE 20 — CONTROLES DO BONECO
+   ========================================================================== */
 const STYLES_EL = $('#styles');
 STYLES.forEach(s => {
   const b = document.createElement('button');
@@ -1296,42 +1524,38 @@ STYLES.forEach(s => {
   if (state.style === s.id) b.classList.add('on');
   b.addEventListener('click', () => {
     $$('#styles button').forEach(x => x.classList.remove('on'));
-    b.classList.add('on'); state.style = s.id; saveState(); draw(offset);
+    b.classList.add('on'); state.style = s.id; saveState(); draw(offset).catch(console.error);
   });
   STYLES_EL.appendChild(b);
 });
-
-/* Presets */
 const PRESETS_EL = $('#presets');
 PRESETS.forEach(p => {
   const b = document.createElement('button');
   b.textContent = p.name;
   b.addEventListener('click', () => {
     Object.assign(state.look, p.look); saveState();
-    syncLookUI(); draw(offset);
+    syncLookUI(); draw(offset).catch(console.error);
   });
   PRESETS_EL.appendChild(b);
 });
-
-/* Swatches */
 function buildSwatch(id, field) {
   const colors = ['#ffcc99','#e0a378','#d69a73','#b07850','#8a5c3e','#5c3a24','#ffd7a8','#ffe0bd',
     '#ffffff','#111111','#e5484d','#ff6f8c','#ffc53d','#4caf50','#2f7de1','#7c6cff','#6a1b9a','#e0e0e0'];
-  const el = $(id); el.innerHTML = '';
+  const el = $(id); if (!el) return; el.innerHTML = '';
   for (const c of colors) {
     const b = document.createElement('button');
     b.style.setProperty('--c', c); b.dataset.c = c;
     if (state.look[field] === c) b.classList.add('on');
     b.addEventListener('click', () => {
       state.look[field] = c; saveState();
-      [...el.children].forEach(x => x.classList.toggle('on', x.dataset.c === c));
-      draw(offset);
+      [...el.children].forEach(x => { if (x.dataset) x.classList.toggle('on', x.dataset.c === c); });
+      draw(offset).catch(console.error);
     });
     el.appendChild(b);
   }
   const custom = document.createElement('input');
   custom.type = 'color'; custom.value = state.look[field];
-  custom.addEventListener('input', (e) => { state.look[field] = e.target.value; saveState(); draw(offset); });
+  custom.addEventListener('input', (e) => { state.look[field] = e.target.value; saveState(); draw(offset).catch(console.error); });
   el.appendChild(custom);
 }
 function syncLookUI() {
@@ -1357,34 +1581,28 @@ function syncLookUI() {
   $('#pernas').value = state.look.pernas;
 }
 syncLookUI();
-
-const LOOK_FIELDS = ['cabelo','roupa','perna','gola','extra','oculos','chapeu','rosto','olhos'];
-LOOK_FIELDS.forEach(id => {
+['cabelo','roupa','perna','gola','extra','oculos','chapeu','rosto','olhos'].forEach(id => {
   const el = $('#' + id);
-  if (el) el.addEventListener('change', () => { state.look[id] = el.value; saveState(); draw(offset); });
+  if (el) el.addEventListener('change', () => { state.look[id] = el.value; saveState(); draw(offset).catch(console.error); });
 });
 ['cabeca','largura','bracos','pernas'].forEach(id => {
   const el = $('#' + id);
-  if (el) el.addEventListener('input', () => { state.look[id] = parseFloat(el.value); saveState(); draw(offset); });
+  if (el) el.addEventListener('input', () => { state.look[id] = parseFloat(el.value); saveState(); draw(offset).catch(console.error); });
 });
 
-/* Mundo: tema, legenda, marca */
-$('#legenda').addEventListener('change', e => { state.legenda = e.target.value; saveState(); draw(offset); });
-$('#cap').addEventListener('input', e => { state.cap = e.target.value; saveState(); draw(offset); });
-$('#hl').addEventListener('input', e => { state.hl = e.target.value; saveState(); draw(offset); });
-$('#wm').addEventListener('input', e => { state.wm = e.target.value; saveState(); draw(offset); });
+/* ==========================================================================
+   PARTE 21 — CONTROLES DO MUNDO
+   ========================================================================== */
+$('#legenda').addEventListener('change', e => { state.legenda = e.target.value; saveState(); draw(offset).catch(console.error); });
+$('#cap').addEventListener('input', e => { state.cap = e.target.value; saveState(); draw(offset).catch(console.error); });
+$('#hl').addEventListener('input', e => { state.hl = e.target.value; saveState(); draw(offset).catch(console.error); });
+$('#wm').addEventListener('input', e => { state.wm = e.target.value; saveState(); draw(offset).catch(console.error); });
 $('#res').addEventListener('change', e => { state.res = e.target.value; saveState(); resizeCanvas(); });
-$('#bgSource').addEventListener('change', e => {
-  state.bgSource = e.target.value; saveState();
-  $('#pixrow').hidden = state.bgSource !== 'pixabay';
-  $('#credits').hidden = state.bgSource !== 'openverse' && state.bgSource !== 'pixabay';
-});
 $('#bgSource').value = state.bgSource;
-$('#pixrow').hidden = state.bgSource !== 'pixabay';
-$('#pixabayKey').value = state.pixabayKey || '';
-$('#pixabayKey').addEventListener('input', e => { state.pixabayKey = e.target.value; saveState(); });
 
-/* Som */
+/* ==========================================================================
+   PARTE 22 — CONTROLES DO SOM
+   ========================================================================== */
 const VOICE_EL = $('#voice');
 BASE_VOICES.forEach(v => {
   const o = document.createElement('option');
@@ -1397,7 +1615,9 @@ $('#speed').addEventListener('input', e => { state.speed = parseFloat(e.target.v
 $('#pitch').addEventListener('input', e => { state.pitch = parseFloat(e.target.value); saveState(); });
 $('#music').addEventListener('change', e => { state.music = e.target.value; saveState(); });
 
-/* IA */
+/* ==========================================================================
+   PARTE 23 — CONTROLES DA IA
+   ========================================================================== */
 const PROV_EL = $('#prov'), MODEL_EL = $('#model');
 Object.entries(API_PROVIDERS).forEach(([k, cfg]) => {
   const o = document.createElement('option');
@@ -1422,7 +1642,9 @@ MODEL_EL.addEventListener('change', e => { state.selectedModels[state.activeProv
 $('#key').addEventListener('input', e => { state.apiKeys[state.activeProvider] = e.target.value; saveState(); });
 syncModels();
 
-/* Cenas */
+/* ==========================================================================
+   PARTE 24 — RENDERIZAR CENAS (com select de fundo: local + repo)
+   ========================================================================== */
 function renderScenes() {
   const box = $('#scenes'); box.innerHTML = '';
   $('#cenas-empty').hidden = scenes.length > 0;
@@ -1438,7 +1660,7 @@ function renderScenes() {
         <button class="icon" data-a="down" aria-label="Descer">↓</button>
         <button class="icon" data-a="del" aria-label="Remover">×</button>
       </header>
-      <textarea rows="2" data-f="narration" placeholder="Narração">${sc.narration.replace(/</g,'&lt;')}</textarea>
+      <textarea rows="2" data-f="narration" placeholder="Narração">${(sc.narration||'').replace(/</g,'&lt;')}</textarea>
       <div class="row">
         <select data-f="engine">
           <option value="vector"${sc.engine==='vector'?' selected':''}>2D vetorial</option>
@@ -1448,46 +1670,68 @@ function renderScenes() {
           ${['explicar','apontar','pensar','surpreso','comemorar','andar','acenar','dancar','sentar','triste','apresentar','contar','concordar','duvida'].map(p => `<option value="${p}"${sc.pose===p?' selected':''}>${p}</option>`).join('')}
         </select>
       </div>
-      ${sc.engine==='vector' ? `<select data-f="galBgId"><option value="">— escolher fundo da galeria —</option></select>` : ''}
+      ${sc.engine==='vector' ? `
+        <label>Fundo da cena
+          <select data-f="bgPick">
+            <option value="">— escolher —</option>
+            <optgroup label="Minha galeria" id="opt-local-${i}"></optgroup>
+            <optgroup label="Comunidade" id="opt-repo-${i}"></optgroup>
+          </select>
+        </label>
+      ` : ''}
     `;
-    // ações
-    card.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', async () => {
+    card.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => {
       const a = b.dataset.a;
       if (a === 'del') scenes.splice(i,1);
       else if (a === 'up' && i > 0) [scenes[i-1], scenes[i]] = [scenes[i], scenes[i-1]];
       else if (a === 'down' && i < scenes.length-1) [scenes[i+1], scenes[i]] = [scenes[i], scenes[i+1]];
-      renderScenes(); draw(0);
+      renderScenes(); draw(0).catch(console.error);
     }));
-    card.querySelectorAll('[data-f]').forEach(el => el.addEventListener('input', () => {
+    card.querySelectorAll('[data-f]').forEach(el => el.addEventListener('input', async () => {
       const f = el.dataset.f;
-      if (f === 'narration') sc.narration = el.value;
-      else if (f === 'engine') { sc.engine = el.value; renderScenes(); }
-      else if (f === 'pose') sc.pose = el.value;
-      else if (f === 'galBgId') {
-        sc.galBgId = el.value || null;
-        if (sc.galBgId) getGalleryBitmap(sc.galBgId).then(b => { sc.bgImg = b; draw(0); });
+      if (f === 'narration') { sc.narration = el.value; draw(0).catch(console.error); }
+      else if (f === 'engine') { sc.engine = el.value; sc._built = false; current3DSceneIdx = -1; renderScenes(); }
+      else if (f === 'pose') { sc.pose = el.value; draw(0).catch(console.error); }
+      else if (f === 'bgPick') {
+        sc.bgPick = el.value || '';
+        sc.bgImg = null;
+        try {
+          if (sc.bgPick.startsWith('local:')) sc.bgImg = await getGalleryBitmap(sc.bgPick.slice(6));
+          else if (sc.bgPick.startsWith('repo:')) {
+            const item = repoState.items.find(x => x.id === sc.bgPick);
+            if (item) sc.bgImg = await loadRepoBg(item);
+          }
+        } catch (e) { console.warn(e); }
+        draw(0).catch(console.error);
       }
-      draw(0);
     }));
-    // popular select da galeria
     if (sc.engine === 'vector') {
-      const sel = card.querySelector('[data-f="galBgId"]');
+      const sel = card.querySelector('[data-f="bgPick"]');
+      const optL = card.querySelector('#opt-local-'+i);
+      const optR = card.querySelector('#opt-repo-'+i);
       listGallery().then(items => {
         for (const it of items) {
           const o = document.createElement('option');
-          o.value = it.id; o.textContent = it.name;
-          if (sc.galBgId === it.id) o.selected = true;
-          sel.appendChild(o);
+          o.value = 'local:' + it.id; o.textContent = it.name;
+          if (sc.bgPick === o.value) o.selected = true;
+          optL.appendChild(o);
         }
       });
+      for (const it of repoState.items) {
+        const o = document.createElement('option');
+        o.value = it.id; o.textContent = it.name;
+        if (sc.bgPick === it.id) o.selected = true;
+        optR.appendChild(o);
+      }
     }
     box.appendChild(card);
   });
 }
-
 $('#redo').addEventListener('click', makeVideo);
 
-/* Picker de ícone */
+/* ==========================================================================
+   PARTE 25 — PICKER DE ÍCONE
+   ========================================================================== */
 $('#qgo').addEventListener('click', doIconSearch);
 $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') doIconSearch(); });
 $('#qclose').addEventListener('click', () => $('#picker').close());
@@ -1499,22 +1743,21 @@ async function doIconSearch() {
   $('#grid').innerHTML = '';
   try {
     const list = await searchIcons(q);
-    $('#gridmsg').textContent = list.length ? `${list.length} resultados` : 'Nada encontrado';
+    $('#gridmsg').textContent = list.length ? list.length + ' resultados' : 'Nada encontrado';
     for (const id of list) {
       const b = document.createElement('button');
       const img = document.createElement('img');
       img.src = `${ICONIFY}/${id.split(':')[0]}/${id.split(':')[1]}.svg?height=128`;
       img.alt = id;
       b.appendChild(img);
-      b.addEventListener('click', () => {
-        if (currentSceneData) { currentSceneData.iconId = id; loadIcon(id).then(i => { currentSceneData.iconImg = i; draw(0); }); }
-        $('#picker').close();
-      });
+      b.addEventListener('click', () => $('#picker').close());
       $('#grid').appendChild(b);
     }
   } catch (e) { $('#gridmsg').textContent = 'Erro: ' + e.message; }
 }
 
-/* Init */
+/* ==========================================================================
+   PARTE 26 — INIT
+   ========================================================================== */
 resizeCanvas();
-draw(0);
+draw(0).catch(console.error);

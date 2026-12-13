@@ -45,7 +45,7 @@ main{grid-area:main;min-height:0;overflow-y:auto;overscroll-behavior:contain;
   padding:12px 14px 28px;background:var(--panel)}
 .tab{display:none;flex-direction:column;gap:12px;max-width:620px;margin:auto}
 .tab.on{display:flex}
-#look,#scenes,#gallery{display:flex;flex-direction:column;gap:12px}
+#look,#scenes{display:flex;flex-direction:column;gap:12px}
 button,input,select,textarea,.btn{font:inherit;color:inherit;background:var(--field);
   border:1px solid var(--line);border-radius:12px;min-height:44px;padding:8px 12px;
   transition:transform .08s ease,border-color .18s ease,background-color .18s ease}
@@ -105,6 +105,7 @@ h3 .i{color:var(--ac)}
 #status span{flex:1}
 #status button{width:34px;min-height:34px;background:none;border:0}
 .empty{color:var(--mut);font-size:13px}
+.empty code{background:var(--field);padding:1px 5px;border-radius:4px;font-size:12px}
 .scene{gap:10px}
 .scene header{display:flex;align-items:center;gap:6px}
 .scene header span{flex:1}
@@ -122,7 +123,6 @@ dialog::backdrop{background:#000a;backdrop-filter:blur(4px)}
   align-content:start}
 #grid button{padding:8px}
 #grid img{width:100%;height:100%;object-fit:contain}
-/* galeria de fundos */
 .gal-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:8px}
 .gal-item{position:relative;aspect-ratio:1;border-radius:12px;overflow:hidden;
   border:2px solid transparent;cursor:pointer;background:var(--bg)}
@@ -130,8 +130,13 @@ dialog::backdrop{background:#000a;backdrop-filter:blur(4px)}
 .gal-item.on{border-color:var(--ac);box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--ac)}
 .gal-item .x{position:absolute;top:4px;right:4px;width:24px;height:24px;min-height:0;
   border-radius:50%;background:#0008;color:#fff;padding:0;font-size:14px;border:0}
+.gal-item .badge{position:absolute;top:4px;left:4px;background:#000000aa;color:#fff;
+  font-size:10px;padding:1px 6px;border-radius:99px;font-weight:700;
+  letter-spacing:.02em;backdrop-filter:blur(2px)}
 .gal-item .nm{position:absolute;bottom:0;left:0;right:0;background:#0008;color:#fff;
   font-size:11px;padding:2px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#repoGallery .gal-item{background:#0f1220}
+#repoMsg{margin:0;font-size:12px}
 @media(max-width:700px) and (max-height:620px) and (orientation:portrait){
   #app{grid-template-rows:auto 26% minmax(0,1fr) auto}}
 @media(orientation:landscape),(min-width:900px){
