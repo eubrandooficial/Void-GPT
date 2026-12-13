@@ -2,219 +2,258 @@
 <html lang="pt-BR" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#000000">
-<title>VidMaker 3D — Gerador de Histórias & Vídeos</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#10142b">
+<title>VidMaker</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Manrope:wght@400;600;800&family=Anton&family=Bangers&family=Pacifico&family=Press+Start+2P&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<!-- Biblioteca de ícones vetoriais SVG monocromáticos -->
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
-  <symbol id="i-logo" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></symbol>
-  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></symbol>
-  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
-  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></symbol>
-  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></symbol>
-  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
-  <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3z"/></symbol>
-  <symbol id="i-film" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="17" x2="22" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/></symbol>
-  <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
-  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
-  <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></symbol>
-  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
-  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3"/></symbol>
-  <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
-  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
-  <symbol id="i-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></symbol>
-  <symbol id="i-dice" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><circle cx="15.5" cy="15.5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="15.5" cy="8.5" r="1.5"/><circle cx="8.5" cy="15.5" r="1.5"/></symbol>
-  <symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
-  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
-  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></symbol>
+ <symbol id="i-logo" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor"/></symbol>
+ <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="currentColor"/></symbol>
+ <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+ <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+ <symbol id="i-spark" viewBox="0 0 24 24"><path d="M11 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 16v5M16.5 18.5h5"/></symbol>
+ <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16M3 12h18"/></symbol>
+ <symbol id="i-user" viewBox="0 0 24 24"><rect x="8" y="2.5" width="8" height="7" rx="2"/><path d="M5 12h14v7M5 12v7M9 12v10h6V12M12 16v6"/></symbol>
+ <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></symbol>
+ <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></symbol>
+ <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></symbol>
+ <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+ <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h4"/></symbol>
+ <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></symbol>
+ <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+ <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/></symbol>
+ <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></symbol>
+ <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+ <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2 21 7v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></symbol>
+ <symbol id="i-gallery" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L7 19"/></symbol>
+ <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 20V8M7 13l5-5 5 5M4 4h16"/></symbol>
+ <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+ <symbol id="i-shirt" viewBox="0 0 24 24"><path d="M8 4L3 7l2 5 2-1v9h10v-9l2 1 2-5-5-3c-1 3-7 3-8 0z"/></symbol>
+ <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 6.1 6.3.6-4.8 4.3 1.5 6.4L12 17.2 6.3 20.4l1.5-6.4L3 9.7l6.3-.6z"/></symbol>
 </svg>
 
 <div id="app">
-  <header id="top">
-    <div class="brand-icon">3D</div>
-    <h1>VidMaker 3D</h1>
-    <button id="themeToggle" class="icon ghost" aria-label="Alternar tema claro/escuro">
-      <svg class="i"><use href="#i-sun"/></svg>
-    </button>
-    <button id="export" class="cta" disabled>
-      <svg class="i"><use href="#i-download"/></svg>Baixar
-    </button>
-  </header>
+ <header id="top">
+  <svg class="i brand"><use href="#i-logo"/></svg><h1>VidMaker</h1>
+  <button id="themeBtn" class="icon" title="Alternar tema" aria-label="Alternar tema">
+    <svg class="i"><use href="#i-moon"/></svg>
+  </button>
+  <button id="export" class="cta" disabled><svg class="i"><use href="#i-download"/></svg>Baixar</button>
+ </header>
 
-  <section id="stage">
-    <div id="screen"><canvas id="cv" aria-label="Palco 3D do Vídeo"></canvas></div>
-    <div id="player">
-      <button id="play" class="icon ghost" disabled aria-label="Tocar"><svg class="i"><use href="#i-play"/></svg></button>
-      <input id="seek" type="range" min="0" max="1000" value="0" disabled aria-label="Linha do tempo">
-      <span id="time">0:00</span>
-    </div>
+ <section id="stage">
+  <div id="screen"><canvas id="cv" aria-label="Prévia do vídeo"></canvas></div>
+  <div id="player">
+   <button id="play" class="icon" disabled></button>
+   <input id="seek" type="range" min="0" max="1000" value="0" disabled aria-label="Linha do tempo">
+   <span id="time">0:00</span>
+  </div>
+ </section>
+
+ <main>
+  <div id="status" role="status" hidden><span></span><button id="close" class="icon" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button></div>
+
+  <section class="tab on" id="t-criar">
+   <div class="seg" id="mode">
+     <button data-v="ia" class="on">Pedir pra IA</button>
+     <button data-v="texto">Meu roteiro</button>
+   </div>
+   <textarea id="prompt" rows="4" placeholder="Ex: um obby arco-íris onde o herói pula em plataformas giratórias no céu"></textarea>
+   <textarea id="script" rows="6" placeholder="Cole a narração. Cada frase vira uma cena." hidden></textarea>
+   <div class="seg" id="engine">
+     <button data-v="auto" class="on">Auto</button>
+     <button data-v="vector">2D vetorial</button>
+     <button data-v="three">3D Obby</button>
+   </div>
+   <div class="seg" id="aspect">
+     <button data-v="9:16" class="on">Vertical 9:16</button>
+     <button data-v="16:9">Deitado 16:9</button>
+   </div>
+   <button id="make" class="cta big"><svg class="i"><use href="#i-spark"/></svg>Criar vídeo</button>
   </section>
 
-  <main>
-    <div id="status" role="status" hidden>
-      <span></span>
-      <button id="close" class="icon ghost" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button>
-    </div>
+  <section class="tab" id="t-cenas">
+   <p class="empty" id="cenas-empty">Crie um vídeo para editar as cenas aqui.</p>
+   <div id="scenes"></div>
+   <button id="redo" class="cta big" hidden><svg class="i"><use href="#i-refresh"/></svg>Atualizar vídeo</button>
+  </section>
 
-    <!-- ABA 1: CRIAR -->
-    <section class="tab on" id="t-criar">
-      <div class="seg" id="mode">
-        <button data-v="ia">História com IA</button>
-        <button data-v="texto">Meu Roteiro</button>
-      </div>
-      <textarea id="prompt" rows="4" placeholder="Ex: Crie um short de humor com 2 amigos andando na cidade conversando sobre a teoria da simulação, estilo shorts do Roblox"></textarea>
-      <textarea id="script" rows="6" placeholder="Cole aqui seu roteiro. Cada linha com diálogo vira uma cena. Ex:&#10;Personagem 1: Mano, você já percebeu isso?&#10;Personagem 2: Isso o quê, cara?" hidden></textarea>
-      
-      <div class="two">
-        <label>Formato
-          <select id="aspect">
-            <option value="9:16">Vertical 9:16 (Shorts / TikTok)</option>
-            <option value="16:9">Deitado 16:9 (YouTube Widescreen)</option>
-          </select>
-        </label>
-        <label>Mundo 3D
-          <select id="worldSelect">
-            <option value="cidade">Cidade 3D (Roblox Shorts)</option>
-            <option value="obby">Parkour Neon (Obby)</option>
-            <option value="espaco">Espaço & Asteroides</option>
-            <option value="quarto">Quarto Gamer 3D</option>
-            <option value="cyberpunk">Cyberpunk Noturno</option>
-          </select>
-        </label>
-      </div>
+  <section class="tab" id="t-boneco">
+   <section class="card"><h3><svg class="i"><use href="#i-user"/></svg>Modelo</h3>
+     <div class="chips" id="styles"></div>
+   </section>
+   <section class="card"><h3><svg class="i"><use href="#i-star"/></svg>Visual pronto</h3>
+     <div class="chips" id="presets"></div>
+   </section>
+   <section class="card"><h3><svg class="i"><use href="#i-shirt"/></svg>Corpo e tom</h3>
+     <div class="field">Pele<div class="swatches" id="sw-pele"></div></div>
+     <div class="field">Cabelo<div class="swatches" id="sw-cabelo"></div></div>
+     <label>Penteado<select id="cabelo">
+       <option value="curto">Curto</option><option value="topete">Topete</option>
+       <option value="longo">Longo</option><option value="moicano">Moicano</option>
+       <option value="coque">Coque</option><option value="rabo">Rabo de cavalo</option>
+       <option value="cacheado">Cacheado</option><option value="afro">Afro</option>
+       <option value="espetado">Espetado</option><option value="careca">Careca</option>
+     </select></label>
+     <div class="two">
+       <label>Cabeça<input type="range" id="cabeca" min="0.75" max="1.3" step="0.05"></label>
+       <label>Largura<input type="range" id="largura" min="0.8" max="1.25" step="0.05"></label>
+     </div>
+     <div class="two">
+       <label>Braços<input type="range" id="bracos" min="0.75" max="1.3" step="0.05"></label>
+       <label>Pernas<input type="range" id="pernas" min="0.75" max="1.3" step="0.05"></label>
+     </div>
+   </section>
+   <section class="card"><h3><svg class="i"><use href="#i-shirt"/></svg>Roupa</h3>
+     <div class="field">Camisa<div class="swatches" id="sw-camisa"></div></div>
+     <div class="field">Calça<div class="swatches" id="sw-calca"></div></div>
+     <div class="field">Detalhe<div class="swatches" id="sw-detalhe"></div></div>
+     <label>Estilo<select id="roupa">
+       <option value="lisa">Lisa</option><option value="listrada">Listrada</option>
+       <option value="xadrez">Xadrez</option><option value="bolinhas">Bolinhas</option>
+       <option value="jaqueta">Jaqueta</option><option value="terno">Terno</option>
+       <option value="moletom">Moletom</option><option value="regata">Regata</option>
+       <option value="colete">Colete</option><option value="social">Social</option>
+       <option value="polo">Polo</option><option value="esportiva">Esportiva</option>
+       <option value="macacao">Macacão</option><option value="armadura">Armadura</option>
+       <option value="pijama">Pijama</option><option value="fantasia">Fantasia</option>
+     </select></label>
+     <div class="two">
+       <label>Pernas<select id="perna">
+         <option value="calca">Calça</option><option value="shorts">Shorts</option>
+       </select></label>
+       <label>Gola<select id="gola">
+         <option value="redonda">Redonda</option><option value="v">V</option>
+         <option value="alta">Alta</option><option value="careca">Careca</option>
+       </select></label>
+     </div>
+   </section>
+   <section class="card"><h3><svg class="i"><use href="#i-star"/></svg>Acessórios</h3>
+     <div class="field">Cor acessório<div class="swatches" id="sw-extra"></div></div>
+     <label>Extra<select id="extra">
+       <option value="nenhum">Nenhum</option><option value="cachecol">Cachecol</option>
+       <option value="gravata">Gravata</option><option value="capa">Capa</option>
+       <option value="mochila">Mochila</option><option value="asas">Asas</option>
+       <option value="cauda">Cauda</option>
+     </select></label>
+     <label>Óculos<select id="oculos">
+       <option value="nenhum">Nenhum</option><option value="escuro">Escuro</option>
+       <option value="redondo">Redondo</option><option value="nerd">Nerd</option>
+       <option value="coracao">Coração</option><option value="estrela">Estrela</option>
+     </select></label>
+     <div class="field">Cor chapéu<div class="swatches" id="sw-chapeu"></div></div>
+     <label>Chapéu<select id="chapeu">
+       <option value="nenhum">Nenhum</option><option value="bone">Boné</option>
+       <option value="cartola">Cartola</option><option value="gorro">Gorro</option>
+       <option value="festa">Festa</option><option value="chef">Chef</option>
+       <option value="capacete">Capacete</option><option value="palha">Palha</option>
+       <option value="coroa">Coroa</option><option value="fones">Fones</option>
+     </select></label>
+     <label>Rosto<select id="rosto">
+       <option value="sorriso">Sorriso</option><option value="serio">Sério</option>
+       <option value="dentes">Dentes</option><option value="corado">Corado</option>
+       <option value="piscada">Piscada</option><option value="bravo">Bravo</option>
+       <option value="apaixonado">Apaixonado</option><option value="uau">Uau</option>
+       <option value="lingua">Língua</option><option value="chorando">Chorando</option>
+       <option value="sonolento">Sonolento</option>
+     </select></label>
+     <label>Olhos<select id="olhos">
+       <option value="normal">Normal</option><option value="anime">Anime</option>
+       <option value="grandes">Grandes</option><option value="felizes">Felizes</option>
+     </select></label>
+   </section>
+  </section>
 
-      <button id="make" class="cta big">
-        <svg class="i"><use href="#i-spark"/></svg>Criar História 3D
-      </button>
-    </section>
+  <section class="tab" id="t-mundo">
+   <section class="card"><h3><svg class="i"><use href="#i-gallery"/></svg>Galeria de fundos</h3>
+     <p class="empty">Envie PNGs ou JPGs. O nome do arquivo (ex.: Quarto.png) vira o nome do fundo e pode ser escolhido por cena.</p>
+     <label class="btn"><svg class="i"><use href="#i-upload"/></svg>Adicionar imagens
+       <input type="file" id="galFiles" accept="image/*" multiple hidden>
+     </label>
+     <div class="gal-grid" id="gallery"></div>
+     <p class="empty" id="gal-empty">Nenhum fundo ainda.</p>
+   </section>
+   <section class="card"><h3><svg class="i"><use href="#i-image"/></svg>Fundo de cena</h3>
+     <label>Fonte do fundo<select id="bgSource">
+       <option value="galeria">Galeria local</option>
+       <option value="desenho">Desenhados no app (offline)</option>
+       <option value="openverse">Openverse (grátis, sem chave)</option>
+       <option value="pixabay">Pixabay (chave grátis)</option>
+     </select></label>
+     <label id="pixrow" hidden>Chave do Pixabay<input type="password" id="pixabayKey" autocomplete="off"></label>
+     <label id="credits" hidden>Créditos<textarea rows="3" readonly></textarea></label>
+   </section>
+   <section class="card"><h3><svg class="i"><use href="#i-moon"/></svg>Tema</h3>
+     <div class="seg" id="themes">
+       <button data-v="dark" class="on">Escuro</button>
+       <button data-v="light">Claro P&amp;B</button>
+       <button data-v="oled">OLED P&amp;B</button>
+     </div>
+   </section>
+   <section class="card"><h3>Legenda e marca</h3>
+     <label>Legenda<select id="legenda">
+       <option value="sim">Ligada</option><option value="nao">Desligada</option>
+     </select></label>
+     <div class="two">
+       <label>Cor legenda<input type="color" id="cap" value="#ffffff"></label>
+       <label>Cor destaque<input type="color" id="hl" value="#ffd23f"></label>
+     </div>
+     <label>Marca d’água<input id="wm" value="@vidmaker"></label>
+     <label>Qualidade<select id="res">
+       <option value="720">720p</option><option value="1080">1080p</option>
+     </select></label>
+   </section>
+  </section>
 
-    <!-- ABA 2: CENAS & DIÁLOGOS -->
-    <section class="tab" id="t-cenas">
-      <p class="empty" style="text-align:center; padding: 20px 0;">Nenhuma cena gerada. Crie uma história na aba Criar.</p>
-      <div id="scenes"></div>
-      <button id="redo" class="cta big" hidden>
-        <svg class="i"><use href="#i-refresh"/></svg>Atualizar Animação
-      </button>
-    </section>
+  <section class="tab" id="t-voz">
+   <section class="card"><h3><svg class="i"><use href="#i-music"/></svg>Narração e música</h3>
+     <label>Voz<select id="voice"></select></label>
+     <label>Velocidade<input type="range" id="speed" min="0.7" max="1.6" step="0.05" value="1.05"></label>
+     <label>Tom<input type="range" id="pitch" min="-6" max="6" step="1" value="0"></label>
+     <label>Música<select id="music">
+       <option value="suspense">Suspense</option><option value="alegre">Alegre</option>
+       <option value="calma">Calma</option><option value="none">Sem música</option>
+     </select></label>
+     <p class="empty">Depois de mudar voz ou música, toque em Atualizar vídeo na aba Cenas.</p>
+   </section>
+  </section>
 
-    <!-- ABA 3: BONECO & RIG 3D -->
-    <section class="tab" id="t-boneco">
-      <section class="card">
-        <h3><svg class="i"><use href="#i-box"/></svg>Rig & Modelo 3D</h3>
-        <div class="chips" id="models"></div>
-      </section>
+  <section class="tab" id="t-galeria"></section>
 
-      <section class="card">
-        <h3><svg class="i"><use href="#i-dice"/></svg>Visuais Prontos</h3>
-        <div class="chips" id="presets"></div>
-      </section>
+  <section class="tab" id="t-api">
+   <section class="card"><h3><svg class="i"><use href="#i-key"/></svg>Inteligência artificial</h3>
+     <label>Provedor<select id="prov"></select></label>
+     <label>Modelo<select id="model"></select></label>
+     <label>Chave de API<input type="password" id="key" autocomplete="off"></label>
+     <p id="hint" class="empty"></p>
+   </section>
+  </section>
+ </main>
 
-      <div id="look"></div>
-    </section>
-
-    <!-- ABA 4: MUNDO & CÂMERA 3D -->
-    <section class="tab" id="t-mundo">
-      <section class="card">
-        <h3><svg class="i"><use href="#i-camera"/></svg>Diretor de Câmera 3D</h3>
-        <label>Comportamento da Câmera
-          <select id="camMode">
-            <option value="cinematic">Cinemática Dinâmica (Cortes & Panning)</option>
-            <option value="handheld">Câmera na Mão (Shake realista)</option>
-            <option value="orbit">Orbitando os Personagens</option>
-            <option value="front">Estática Frontal</option>
-          </select>
-        </label>
-        <div class="two">
-          <label>Altura da Câmera
-            <input type="range" id="camY" min="1" max="10" step="0.2" value="3.6">
-          </label>
-          <label>Distância (Zoom)
-            <input type="range" id="camDist" min="8" max="30" step="1" value="16">
-          </label>
-        </div>
-      </section>
-
-      <section class="card">
-        <h3><svg class="i"><use href="#i-film"/></svg>Legendas & Marca</h3>
-        <div class="two">
-          <label>Legenda Animada
-            <select id="legenda">
-              <option value="sim">Ligada</option>
-              <option value="nao">Desligada</option>
-            </select>
-          </label>
-          <label>Animação
-            <select id="capAnim">
-              <option value="karaoke">Destaque Karaoke</option>
-              <option value="pop">Pop Pulinho</option>
-              <option value="caixa">Caixa Rígida</option>
-            </select>
-          </label>
-        </div>
-        <div class="two">
-          <label>Cor do Texto<input type="color" id="cap" value="#ffffff"></label>
-          <label>Cor do Destaque<input type="color" id="hl" value="#ffff00"></label>
-        </div>
-        <label>Marca d’água<input id="wm" value="@vidmaker3d"></label>
-      </section>
-    </section>
-
-    <!-- ABA 5: SOM & VOZ -->
-    <section class="tab" id="t-voz">
-      <section class="card">
-        <h3><svg class="i"><use href="#i-music"/></svg>Narração e Efeitos</h3>
-        <label>Voz Neural do Personagem Principal<select id="voice"></select></label>
-        <div class="two">
-          <label>Velocidade<input type="range" id="speed" min="0.8" max="1.5" step="0.05" value="1.05"></label>
-          <label>Tom (Pitch)<input type="range" id="pitch" min="-4" max="4" step="1" value="0"></label>
-        </div>
-        <label>Trilha Sonora 3D
-          <select id="music">
-            <option value="suspense">Suspense & Mistério</option>
-            <option value="alegre">Alegre / Curiosidades</option>
-            <option value="calma">Calma / Podcast</option>
-            <option value="none">Sem música de fundo</option>
-          </select>
-        </label>
-      </section>
-    </section>
-
-    <!-- ABA 6: IA & PROVEDORES -->
-    <section class="tab" id="t-api">
-      <section class="card">
-        <h3><svg class="i"><use href="#i-key"/></svg>Configurações de IA</h3>
-        <label>Provedor<select id="prov"></select></label>
-        <label>Modelo<select id="model"></select></label>
-        <label>Chave da API<input type="password" id="key" autocomplete="off" placeholder="Insira sua chave..."></label>
-        <p id="hint" class="empty" style="font-size:12px;"></p>
-      </section>
-    </section>
-  </main>
-
-  <nav id="nav">
-    <button class="on" data-t="criar"><svg class="i"><use href="#i-spark"/></svg>Criar</button>
-    <button data-t="cenas"><svg class="i"><use href="#i-film"/></svg>Cenas</button>
-    <button data-t="boneco"><svg class="i"><use href="#i-user"/></svg>Boneco</button>
-    <button data-t="mundo"><svg class="i"><use href="#i-box"/></svg>Mundo 3D</button>
-    <button data-t="voz"><svg class="i"><use href="#i-music"/></svg>Som</button>
-    <button data-t="api"><svg class="i"><use href="#i-key"/></svg>IA</button>
-  </nav>
+ <nav id="nav">
+  <button class="on" data-t="criar"><svg class="i"><use href="#i-spark"/></svg>Criar</button>
+  <button data-t="cenas"><svg class="i"><use href="#i-film"/></svg>Cenas</button>
+  <button data-t="boneco"><svg class="i"><use href="#i-user"/></svg>Boneco</button>
+  <button data-t="mundo"><svg class="i"><use href="#i-image"/></svg>Mundo</button>
+  <button data-t="voz"><svg class="i"><use href="#i-music"/></svg>Som</button>
+  <button data-t="galeria"><svg class="i"><use href="#i-play"/></svg>Vídeos</button>
+  <button data-t="api"><svg class="i"><use href="#i-key"/></svg>IA</button>
+ </nav>
 </div>
 
 <dialog id="picker">
-  <div class="row">
-    <input id="q" placeholder="Buscar ícone: sword, crown, money..." aria-label="Buscar ícone">
-    <button id="qgo" class="icon"><svg class="i"><use href="#i-search"/></svg></button>
-    <button id="qclose" class="icon"><svg class="i"><use href="#i-x"/></svg></button>
-  </div>
-  <p id="gridmsg" class="empty"></p>
-  <div id="grid"></div>
-  <button id="noicon" style="margin-top:8px;">Sem ícone nesta cena</button>
+ <div class="row">
+   <input id="q" placeholder="Buscar ícone em inglês: rocket, cat..." aria-label="Buscar">
+   <button id="qgo" class="icon" aria-label="Buscar"><svg class="i"><use href="#i-search"/></svg></button>
+   <button id="qclose" class="icon" aria-label="Fechar"><svg class="i"><use href="#i-x"/></svg></button>
+ </div>
+ <p id="gridmsg" class="empty"></p>
+ <div id="grid"></div>
+ <button id="noicon">Sem ícone nesta cena</button>
 </dialog>
-
-<script src="script.js"></script>
+<script type="module" src="script.js"></script>
 </body>
 </html>
